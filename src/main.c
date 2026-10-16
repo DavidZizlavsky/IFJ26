@@ -8,9 +8,9 @@
  */
 
 #include <stdio.h>
+#include "error.h"
 
 int main(void)
 {
-    printf("Hello world!\n");
-    return 0;
+    error_exit(ERR_OK, 0, "Hello World!");
 }
