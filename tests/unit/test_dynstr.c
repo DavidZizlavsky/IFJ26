@@ -1,6 +1,9 @@
 /**
  * Project: IFJ26
  *
+ * @file test_dynstr.h
+ * @brief Unit tests for dynamic strings
+ *
  * AI: Claude (Anthropic), prompt: "Jak si udělat testovací rozhraní pro dynstr?"
  */
  
