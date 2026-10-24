@@ -1,7 +1,7 @@
 /**
  * Projekt: Překladač jazyka IFJ26
  * Soubor: types.h
- * Autor: Tvoje Jméno (xformad01)
+ * Autor: Daniel Forman(xformad01)
  */
 
 #ifndef TYPES_H
