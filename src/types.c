@@ -1,7 +1,10 @@
 /**
- * Projekt: Překladač jazyka IFJ26
- * Soubor: types.c
- * Autor: Tvoje Jméno (xformad01)
+ * Project: IFJ26
+ *
+ * @file types.c
+ * @brief Implementation of the type system and management operations
+ *
+ * @author Daniel Forman
  */
 
 #include "types.h"
@@ -72,7 +75,7 @@ bool type_equal(const Type *a, const Type *b) {
 
 bool type_assignable(const Type *to, const Type *from) {
     if (!to || !from) return false;
-    if (to->kind == TYPE_DOUBLE && from->kind == TYPE_INT) return true; /* Int -> Double implicitně */
+    if (to->kind == TYPE_DOUBLE && from->kind == TYPE_INT) return true;
     return type_equal(to, from);
 }
 

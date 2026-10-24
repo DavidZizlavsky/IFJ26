@@ -1,7 +1,10 @@
 /**
- * Projekt: Překladač jazyka IFJ26
- * Soubor: types.h
- * Autor: Tvoje Jméno (xformad01)
+ * Project: IFJ26
+ *
+ * @file types.h
+ * @brief Type system declarations
+ *
+ * @author Daniel Forman
  */
 
 #ifndef TYPES_H
