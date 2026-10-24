@@ -69,3 +69,46 @@ bool type_equal(const Type *a, const Type *b) {
     
     return true;
 }
+
+bool type_assignable(const Type *to, const Type *from) {
+    if (!to || !from) return false;
+    if (to->kind == TYPE_DOUBLE && from->kind == TYPE_INT) return true; /* Int -> Double implicitně */
+    return type_equal(to, from);
+}
+
+void type_print(const Type *t, FILE *out) {
+    if (!t) { fprintf(out, "null"); return; }
+    
+    switch (t->kind) {
+        case TYPE_UNKNOWN: fprintf(out, "Unknown"); break;
+        case TYPE_INT:     fprintf(out, "Int"); break;
+        case TYPE_DOUBLE:  fprintf(out, "Double"); break;
+        case TYPE_STRING:  fprintf(out, "String"); break;
+        case TYPE_UNIT:    fprintf(out, "Unit"); break;
+        case TYPE_BOOL:    fprintf(out, "Boolean"); break;
+        case TYPE_FUNC: {
+            fprintf(out, "(");
+            for (int i = 0; i < t->param_count; i++) {
+                type_print(t->params[i], out);
+                if (i < t->param_count - 1) fprintf(out, ", ");
+            }
+            fprintf(out, ") => ");
+            type_print(t->ret, out);
+            break;
+        }
+    }
+}
+
+void types_free_all(void) {
+    TypeNode *curr = allocated_types;
+    while (curr) {
+        TypeNode *next = curr->next;
+        if (curr->type) {
+            free(curr->type->params);
+            free(curr->type);
+        }
+        free(curr);
+        curr = next;
+    }
+    allocated_types = NULL;
+}
