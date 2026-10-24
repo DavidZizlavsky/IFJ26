@@ -50,4 +50,119 @@ typedef struct {
     size_t cap;
 } NodeList;
 
+struct AstNode {
+    NodeKind kind;
+    int line;
+    Type *type;
+
+    union {
+        long long i;
+        double d;
+        char *s;
+        bool b;
+
+        struct {
+            char *name;
+            struct SymData *sym;
+        } var;
+
+        struct {
+            TokenType op;
+            AstNode *left;
+            AstNode *right;
+        } binop;
+
+        struct {
+            TokenType op;
+            AstNode *operand;
+        } unop;
+
+        struct {
+            char *name;
+            AstNode *callee;
+            NodeList args;
+        } call;
+
+        struct {
+            AstNode *target;
+            char *member_name;
+            NodeList args;
+            bool is_call;
+        } member;
+
+        struct {
+            NodeList params;
+            Type *ret_type;
+            AstNode *body;
+        } lambda;
+
+        struct {
+            char *name;
+            bool is_var;
+            Type *declared;
+            AstNode *init;
+            struct SymData *sym;
+        } var_def;
+
+        struct {
+            char *name;
+            Type *type;
+            struct SymData *sym;
+        } param;
+
+        struct {
+            char *name;
+            AstNode *value;
+            struct SymData *sym;
+        } assign;
+
+        struct {
+            AstNode *cond;
+            AstNode *then_b;
+            AstNode *else_b;
+        } if_stmt;
+
+        struct {
+            AstNode *cond;
+            AstNode *body;
+        } while_stmt;
+
+        struct {
+            char *iter_name;
+            AstNode *iterable;
+            AstNode *body;
+            struct SymData *sym;
+        } for_stmt;
+
+        struct {
+            AstNode *value;
+        } ret;
+
+        NodeList block;
+        NodeList program;
+
+        struct {
+            char *name;
+            NodeList params;
+            Type *ret_type;
+            bool ret_explicit;
+            bool is_main;
+            AstNode *body;
+            struct SymData *sym;
+        } func;
+    } as;
+};
+
+AstNode *ast_new(NodeKind kind, int line);
+
+void nodelist_init(NodeList *l);
+
+bool nodelist_push(NodeList *l, AstNode *n);
+
+void nodelist_free(NodeList *l);
+
+void ast_free(AstNode *n);
+
+void ast_print(const AstNode *n, FILE *out);
+
 #endif // AST_H
