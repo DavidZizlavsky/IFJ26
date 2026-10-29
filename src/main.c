@@ -7,10 +7,13 @@
  * @author David Žižlavský
  */
 
+#include "scanner.h"
 #include <stdio.h>
-#include "error.h"
 
 int main(void)
 {
-    error_exit(ERR_OK, 0, "Hello World!");
+    scanner_init(stdin);
+    // TODO: add parser, analysis, codegen here
+    scanner_free();
+    return 0;
 }
