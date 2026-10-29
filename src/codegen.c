@@ -8,9 +8,9 @@
  */
 
 #include <stdio.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdbool.h>
 
 #include "codegen.h"
 
@@ -97,7 +97,9 @@ void generate_instructions(const AstNode *node)
     }
 }
 
-void codegen_generate(AstNode *program, FILE *out)
+void codegen_generate(AstNode *node, FILE *out)
 {
-    if(program == NULL || out == NULL) return;
+    if(node == NULL || out == NULL) return;
+    generate_instructions(node);
+    fputs(".IFJcode26\n", out);
 }
