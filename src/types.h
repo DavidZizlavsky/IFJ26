@@ -1,10 +1,7 @@
 /**
- * Project: IFJ26
- *
- * @file types.h
- * @brief Type system declarations
- *
- * @author Daniel Forman
+ * Projekt: Překladač jazyka IFJ26
+ * Soubor: types.h
+ * Autor: Daniel Forman(xformad01)
  */
 
 #ifndef TYPES_H
