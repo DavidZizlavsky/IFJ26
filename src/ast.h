@@ -16,6 +16,8 @@
 #include "token.h"
 #include "types.h"
 
+struct SymData;
+
 typedef enum {
     NODE_INT_LIT,
     NODE_DOUBLE_LIT,
@@ -94,6 +96,7 @@ struct AstNode {
             NodeList params;
             Type *ret_type;
             AstNode *body;
+            char *cg_label;
         } lambda;
 
         struct {
@@ -120,6 +123,7 @@ struct AstNode {
             AstNode *cond;
             AstNode *then_b;
             AstNode *else_b;
+            bool is_expr;
         } if_stmt;
 
         struct {
@@ -130,6 +134,11 @@ struct AstNode {
         struct {
             char *iter_name;
             AstNode *iterable;
+            AstNode *from;
+            AstNode *to;
+            AstNode *step;
+            bool inclusive;
+            NodeList guards;
             AstNode *body;
             struct SymData *sym;
         } for_stmt;
