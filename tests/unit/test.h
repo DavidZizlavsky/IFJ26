@@ -23,7 +23,7 @@ static int test_successes = 0;
     do {                                                                   \
         if (!(cond)) {                                                     \
             char test_loc_[256];                                           \
-            snprintf(test_loc_, sizeof test_loc_, "- %s:%d:", __FILE__,      \
+            snprintf(test_loc_, sizeof test_loc_, "- %s:%d:", __FILE__,    \
                      __LINE__);                                            \
             fprintf(stderr, "%-*s CHECK failed: %s\n", TEST_NAME_WIDTH,    \
                     test_loc_, #cond);                                     \
