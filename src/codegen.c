@@ -13,6 +13,8 @@
 #include <string.h>
 
 #include "codegen.h"
+#include "ast.h"
+#include "error.h"
 
 // Method for terminating the program
 void fail(const AstNode *node, const char *message)
@@ -102,4 +104,6 @@ void codegen_generate(AstNode *node, FILE *out)
     if(node == NULL || out == NULL) return;
     generate_instructions(node);
     fputs(".IFJcode26\n", out);
+    if(node == NULL || out == NULL) return;
+    //need to implement that
 }

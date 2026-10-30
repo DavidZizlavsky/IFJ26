@@ -8,10 +8,8 @@
  */
 
 #include <stdio.h>
-#include <stdbool.h>
 
-#include "ast.h"
-#include "error.h"
+typedef struct AstNode AstNode;
 
 /**
  * @brief Generates IFJcode26
