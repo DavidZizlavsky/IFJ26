@@ -16,10 +16,13 @@ ifj26: $(SRCS) $(HEADERS)
 unit: $(UNIT_NAMES:%=run-%)
 
 run-%: tests/bin/%
-	tests/bin/$*
+	@tests/bin/$*
 
-tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS)
-	$(CC) $(CFLAGS) -Isrc $< $(LIB_SRCS) -o $@
+tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS) | tests/bin
+	@$(CC) $(CFLAGS) -Isrc $< $(LIB_SRCS) -o $@
+
+tests/bin:
+	mkdir -p tests/bin
 
 clean:
 	rm -rf ifj26 tests/bin/*
