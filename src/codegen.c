@@ -7,7 +7,11 @@
  * @author Michal Hlúch
  */
 
+#include <stdbool.h>
+
 #include "codegen.h"
+#include "ast.h"
+#include "error.h"
 
 // Method for terminating the program
 void fail(const AstNode *node, const char *message)
@@ -94,4 +98,6 @@ void generate_instructions(const AstNode *node)
 
 void codegen_generate(AstNode *program, FILE *out)
 {
+    if(program == NULL || out == NULL) return;
+    //need to implement that
 }
