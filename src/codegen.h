@@ -26,25 +26,11 @@ typedef struct {
 void fail(const AstNode *node, const char *message);
 
 /**
- * @brief Checks whether an AST node type is supported by the code generator.
- * 
- * @param node the AST node
- */
-bool is_supported(const AstNode *node);
-
-/**
  * @brief Determines whether the AST node calls the print function.
  * 
  * @param node the AST node
  */
 bool is_print(const AstNode *node);
-
-/**
- * @brief Validates whether the node can be generated.
- * 
- * @param node the AST node
- */
-void check_before_generating(const AstNode *node);
 
 /**
  * @brief Translates nodes into instructions (IFJcode26).
@@ -55,9 +41,17 @@ void check_before_generating(const AstNode *node);
 void generate_instructions(GeneratorData *data, const AstNode *node);
 
 /**
+ * @brief Generates instructions for statements.
+ * 
+ * @param data the generator data
+ * @param node the AST node
+ */
+void generate_statement(GeneratorData *data, const AstNode *node);
+
+/**
  * @brief Generates IFJcode26
  *
  * @param program node of the AST
  * @param out output file where the generated instructions will be saved
  */
-void codegen_generate(AstNode *program, FILE *out);
+void cg_generate(AstNode *program, FILE *out);

@@ -18,39 +18,6 @@
 #include "ast.h"
 
 /**
- * @brief Tests whether the generator correctly identifies
- * supported and unsupported AST node types.
- */
-void test_is_supported(void)
-{
-    AstNode node = {0};
-
-    node.kind = NODE_INT_LIT;
-    CHECK(is_supported(&node));
-
-    node.kind = NODE_DOUBLE_LIT;
-    CHECK(is_supported(&node));
-
-    node.kind = NODE_BOOL_LIT;
-    CHECK(is_supported(&node));
-
-    node.kind = NODE_UNIT_LIT;
-    CHECK(is_supported(&node));
-
-    node.kind = NODE_STRING_LIT;
-    node.as.s = "Hello";
-    CHECK(is_supported(&node));
-
-    node.as.s = NULL;
-    CHECK(!is_supported(&node));
-
-    node.kind = NODE_VAR;
-    CHECK(!is_supported(&node));
-
-    CHECK(!is_supported(NULL));
-}
-
-/**
  * @brief Tests recognition of the built-in print function.
  */
 void test_is_print(void)
@@ -226,6 +193,202 @@ void test_string_literal(void)
     check_instruction(&node, "PUSHS string@\n");
 }
 
+void test_print_statement(void)
+{
+    AstNode literal = {0};
+    literal.kind = NODE_INT_LIT;
+    literal.as.i = 42;
+
+    AstNode *args[] = {&literal};
+
+    AstNode call = {0};
+    call.kind = NODE_CALL;
+    call.as.call.name = "print";
+    call.as.call.args.items = args;
+    call.as.call.args.count = 1;
+
+    FILE *out = tmpfile();
+    CHECK(out != NULL);
+    if (out == NULL) return;
+
+    GeneratorData data = {.out = out, .counter = 0};
+
+    generate_statement(&data, &call);
+
+    rewind(out);
+
+    char actual[256] = {0};
+    size_t len = fread(actual, 1, sizeof(actual) - 1, out);
+    actual[len] = '\0';
+
+    CHECK(strcmp(actual,
+        "PUSHS int@42\n"
+        "POPS GF@print\n"
+        "WRITE GF@print\n") == 0);
+
+    fclose(out);
+}
+
+void test_complete_program(void)
+{
+    // Literal: "Hello"
+    AstNode literal = {0};
+    literal.kind = NODE_STRING_LIT;
+    literal.as.s = "Hello";
+
+    // Call: print("Hello")
+    AstNode *args[] = {&literal};
+
+    AstNode call = {0};
+    call.kind = NODE_CALL;
+    call.as.call.name = "print";
+    call.as.call.args.items = args;
+    call.as.call.args.count = 1;
+
+    // Function body
+    AstNode *statements[] = {&call};
+
+    AstNode block = {0};
+    block.kind = NODE_BLOCK;
+    block.as.block.items = statements;
+    block.as.block.count = 1;
+
+    // Main function
+    AstNode func = {0};
+    func.kind = NODE_FUNC_DEF;
+    func.as.func.name = "run";
+    func.as.func.is_main = true;
+    func.as.func.body = &block;
+
+    // Program
+    AstNode *functions[] = {&func};
+
+    AstNode program = {0};
+    program.kind = NODE_PROGRAM;
+    program.as.program.items = functions;
+    program.as.program.count = 1;
+
+    FILE *out = tmpfile();
+    CHECK(out != NULL);
+
+    if (out == NULL)
+        return;
+
+    cg_generate(&program, out);
+
+    rewind(out);
+
+    char actual[1024] = {0};
+    size_t length = fread(actual, 1, sizeof(actual) - 1, out);
+    actual[length] = '\0';
+
+    const char *expected =
+        ".IFJcode26\n"
+        "DEFVAR GF@print\n"
+        "JUMP main\n"
+        "LABEL run\n"
+        "PUSHFRAME\n"
+        "PUSHS string@Hello\n"
+        "POPS GF@print\n"
+        "WRITE GF@print\n"
+        "POPFRAME\n"
+        "RETURN\n"
+        "LABEL main\n"
+        "CREATEFRAME\n"
+        "CALL run\n"
+        "EXIT int@0\n";
+
+    if (strcmp(actual, expected) != 0)
+    {
+        fprintf(stderr,
+                "Expected:\n%s\nActual:\n%s\n",
+                expected, actual);
+    }
+
+    CHECK(strcmp(actual, expected) == 0);
+
+    fclose(out);
+}
+
+
+/**
+ * @brief Tests the generation of variable definitions.
+ *
+ * AI: ChatGPT, prompt: "Vytvor unit test pro NODE_VAR_DEF"
+ */
+void test_var_def_statement(void)
+{
+    // Test: val age = 20
+    AstNode literal = {0};
+    literal.kind = NODE_INT_LIT;
+    literal.as.i = 20;
+
+    AstNode var_def = {0};
+    var_def.kind = NODE_VAR_DEF;
+    var_def.as.var_def.name = "age";
+    var_def.as.var_def.is_var = false;
+    var_def.as.var_def.init = &literal;
+
+    FILE *out = tmpfile();
+    CHECK(out != NULL);
+
+    if (out == NULL)
+        return;
+
+    GeneratorData data = {
+        .out = out,
+        .counter = 0
+    };
+
+    generate_statement(&data, &var_def);
+
+    rewind(out);
+
+    char actual[256] = {0};
+    size_t length = fread(actual, 1, sizeof(actual) - 1, out);
+    actual[length] = '\0';
+
+    const char *expected =
+        "DEFVAR LF@age\n"
+        "PUSHS int@20\n"
+        "POPS LF@age\n";
+
+    CHECK(strcmp(actual, expected) == 0);
+
+    fclose(out);
+
+    // Test: var x = -5
+    literal.as.i = -5;
+    var_def.as.var_def.name = "x";
+    var_def.as.var_def.is_var = true;
+
+    out = tmpfile();
+    CHECK(out != NULL);
+
+    if (out == NULL)
+        return;
+
+    data.out = out;
+
+    generate_statement(&data, &var_def);
+
+    rewind(out);
+
+    memset(actual, 0, sizeof(actual));
+    length = fread(actual, 1, sizeof(actual) - 1, out);
+    actual[length] = '\0';
+
+    expected =
+        "DEFVAR LF@x\n"
+        "PUSHS int@-5\n"
+        "POPS LF@x\n";
+
+    CHECK(strcmp(actual, expected) == 0);
+
+    fclose(out);
+}
+
+
 /**
  * @brief Runs all code generator unit tests.
  *
@@ -233,7 +396,6 @@ void test_string_literal(void)
  */
 int main(void)
 {
-    test_is_supported();
     test_is_print();
 
     test_int_literal();
@@ -241,6 +403,9 @@ int main(void)
     test_bool_literal();
     test_unit_literal();
     test_string_literal();
+    test_print_statement();
+    test_complete_program();
+    test_var_def_statement();
 
     return TEST_RESULT();
 }
