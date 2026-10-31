@@ -16,6 +16,11 @@
 #include "ast.h"
 #include "error.h"
 
+typedef struct {
+    FILE *out;
+    int counter;
+} GeneratorData;
+
 // Method for terminating the program
 void fail(const AstNode *node, const char *message)
 {
@@ -49,7 +54,7 @@ bool is_print(const AstNode *node)
     if (node->as.call.name != NULL) return strcmp(node->as.call.name, "print") == 0;
 
     const AstNode *callee = node->as.call.callee;
-    return node->kind == NODE_CALL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
+    return callee != NULL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
 }
 
 // Validates whether the node can be generated
@@ -61,7 +66,6 @@ void check_before_generating(const AstNode *node)
         return;
     }
     
-
     // Node, we need to go through all its items
     if (node->kind == NODE_BLOCK)
     {
@@ -79,21 +83,24 @@ void check_before_generating(const AstNode *node)
 }
 
 // Translated nodes into instructions (IFJcode26)
-void generate_instructions(const AstNode *node)
+void generate_instructions(GeneratorData *data, const AstNode *node)
 {
     switch (node->kind)
     {
     case NODE_INT_LIT:
+        fprintf(data->out, "PUSHS int@%lld\n", node->as.i);
         break;
     case NODE_DOUBLE_LIT:
+        fprintf(data->out, "PUSHS float@%a\n", node->as.d);
         break;
     case NODE_STRING_LIT:
         break;
     case NODE_BOOL_LIT:
+        fprintf(data->out, "PUSHS bool@%s\n", node->as.b ? "true" : "false");
         break;
     case NODE_UNIT_LIT:
+        fputs("PUSHS nil@nil\n", data->out);
         break;
-
     default:
         fail(node, "This expression is not implemented yet.");
     }
