@@ -16,94 +16,277 @@
 #include "ast.h"
 #include "error.h"
 
-// Method for terminating the program
-void fail(const AstNode *node, const char *message)
+void cg_fail(const AstNode *node, const char *message)
 {
     fprintf(stderr, "Code generator error at line: %d: %s\n", node != NULL ? node->line : 0, message);
     exit(ERR_INTERNAL);
 }
 
-// Checks whether the AST node type can be translated into IFJcode26
-bool is_supported(const AstNode *node)
-{
-    if (node == NULL) return false;
-
-    switch (node->kind)
-    {
-    case NODE_INT_LIT:
-    case NODE_DOUBLE_LIT:
-    case NODE_UNIT_LIT:
-    case NODE_BOOL_LIT:
-        return true;
-    case NODE_STRING_LIT:
-        return node->as.s != NULL;
-    default:
-        return false;
-    }
-}
-
-// Determines whether the AST node calls the print function
-bool is_print(const AstNode *node)
+bool cg_is_print(const AstNode *node)
 {
     if (node == NULL || node->kind != NODE_CALL) return false;
     if (node->as.call.name != NULL) return strcmp(node->as.call.name, "print") == 0;
 
     const AstNode *callee = node->as.call.callee;
-    return node->kind == NODE_CALL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
+    return callee != NULL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
 }
 
-// Validates whether the node can be generated
-void check_before_generating(const AstNode *node)
+static void cg_generate_string(FILE *out, const char *value)
 {
-    if (node == NULL)
+    fputs("PUSHS string@", out);
+
+    for (size_t i = 0; value[i] != '\0'; i++) // loop until end of the string
     {
-        fail(node, "Missing statement");
-        return;
+        unsigned char c = (unsigned char)value[i];
+        if (c <= 32 || c >= 127 || c == '#' || c == '\\') fprintf(out, "\\%03u", (unsigned)c); // For those char we need to use ASCII code
+        else fputc(c, out);
     }
+
+    fputc('\n', out);
+}
+
+static void cg_generate_operands(GeneratorData *data, const AstNode *left, const AstNode *right) {
+    TypeKind lt = left->type->kind;
+    TypeKind rt = right->type->kind;
     
+    bool convert_left = lt == TYPE_INT && rt == TYPE_DOUBLE;
+    bool convert_right = lt == TYPE_DOUBLE && rt == TYPE_INT;
 
-    // Node, we need to go through all its items
-    if (node->kind == NODE_BLOCK)
-    {
-        for (size_t i = 0; i < node->as.block.count; i++)
-        {
-            check_before_generating(node->as.block.items[i]);
-        }
-        return;
-    }
+    cg_generate_instructions(data, left);
+    if (convert_left) fputs("INT2FLOATS\n", data->out);
+    
+    cg_generate_instructions(data, right);
+    if (convert_right) fputs("INT2FLOATS\n", data->out);
+}
 
-    if (!is_supported(node))
-    {
-        fail(node, "statement is not implemented yet");
+static bool cg_is_number(TypeKind kind) {
+    return kind == TYPE_INT || kind == TYPE_DOUBLE;
+}
+
+static const char *cg_get_instruction(TokenType op, bool ints, bool *negate)
+{
+    switch (op) {
+        case TOKEN_PLUS: return "ADDS";
+        case TOKEN_MINUS: return "SUBS";
+        case TOKEN_MUL: return "MULS";
+        case TOKEN_DIV: return ints ? "IDIVS" : "DIVS";
+        case TOKEN_LESS_THAN: return "LTS";
+        case TOKEN_GREATER_THAN: return "GTS";
+        case TOKEN_EQUAL: return "EQS";
+        case TOKEN_LESS_OR_EQUAL:
+            *negate = true;
+            return "GTS";
+        case TOKEN_GREATER_OR_EQUAL:
+            *negate = true;
+            return "LTS";
+        case TOKEN_NOT_EQUAL:
+            *negate = true;
+            return "EQS";
+        default: return NULL;
     }
 }
 
-// Translated nodes into instructions (IFJcode26)
-void generate_instructions(const AstNode *node)
+static bool cg_is_valid_binop(TokenType op, bool strings) {
+    bool allowed = op == TOKEN_EQUAL || op == TOKEN_NOT_EQUAL;
+    bool string_allowed = op == TOKEN_LESS_THAN ||  op == TOKEN_GREATER_THAN || op == TOKEN_LESS_OR_EQUAL || op == TOKEN_GREATER_OR_EQUAL;
+    return allowed || (strings && string_allowed);
+}
+
+void cg_generate_instructions(GeneratorData *data, const AstNode *node)
 {
+    if (node == NULL) cg_fail(node, "Invalid node");
+
     switch (node->kind)
     {
     case NODE_INT_LIT:
-        break;
-    case NODE_DOUBLE_LIT:
-        break;
-    case NODE_STRING_LIT:
-        break;
-    case NODE_BOOL_LIT:
-        break;
-    case NODE_UNIT_LIT:
+        fprintf(data->out, "PUSHS int@%lld\n", node->as.i);
         break;
 
-    default:
-        fail(node, "This expression is not implemented yet.");
+    case NODE_DOUBLE_LIT:
+        fprintf(data->out, "PUSHS float@%a\n", node->as.d);
+        break;
+
+    case NODE_STRING_LIT:
+        cg_generate_string(data->out, node->as.s);
+        break;
+
+    case NODE_BOOL_LIT:
+        fprintf(data->out, "PUSHS bool@%s\n", node->as.b ? "true" : "false");
+        break;
+
+    case NODE_UNIT_LIT:
+        fputs("PUSHS nil@nil\n", data->out);
+        break;
+        
+    case NODE_VAR: 
+        fprintf(data->out, "PUSHS LF@$%s\n", node->as.var.name);
+        break;
+    
+    case NODE_BINOP: {
+        const AstNode *left = node->as.binop.left;
+        const AstNode *right = node->as.binop.right;
+        
+        TokenType op = node->as.binop.op;
+
+        TypeKind lt = left->type->kind;
+        TypeKind rt = right->type->kind;
+
+        //Logical operators
+        if(op == TOKEN_AND || op == TOKEN_OR) {
+            int id = data->counter++;
+
+            cg_generate_instructions(data, left);
+            fputs("PUSHS bool@true\n", data->out); //comparing left value, whether the right is even needed
+
+            //If one of these success we know the result
+            if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $short_%d\n", id);
+            else fprintf(data->out, "JUMPIFEQS $short_%d\n", id);
+
+            cg_generate_instructions(data, right);
+            fprintf(data->out, "JUMP $end_%d\n", id);
+
+            fprintf(data->out, "LABEL $short_%d\n", id);
+            
+            //Push the result
+            if (op == TOKEN_AND) fputs("PUSHS bool@false\n", data->out);
+            else fputs("PUSHS bool@true\n", data->out);
+
+            fprintf(data->out, "LABEL $end_%d\n", id);
+            break;
+        }
+
+        bool strings = lt == TYPE_STRING && rt == TYPE_STRING;
+
+        //String + String
+        if(op == TOKEN_PLUS && strings) {
+            cg_generate_instructions(data, left);
+            cg_generate_instructions(data, right);
+
+            fputs("POPS LF@$s_r\n", data->out);
+            fputs("POPS LF@$s_l\n", data->out);
+            fputs("CONCAT LF@$s_l LF@$s_l LF@$s_r\n", data->out);
+            fputs("PUSHS LF@$s_l\n", data->out);
+            break;
+        }
+
+        bool numeric = cg_is_number(lt) && cg_is_number(rt);
+
+        //Assure that we are going to compare same types, numbers can be converted to same type
+        if(!numeric && lt != rt) cg_fail(node, "Operand types must be the same");
+
+        //Allow comparing strings, and for bool == and !=
+        if(!numeric && !cg_is_valid_binop(op, strings)) cg_fail(node, "Unsupported operation");
+        
+        cg_generate_operands(data, left, right);
+
+        bool negate = false;
+        const char *instruction = cg_get_instruction(op, lt == TYPE_INT && rt == TYPE_INT, &negate);
+        if(instruction == NULL) cg_fail(node, "Could not find instruction");
+
+        fprintf(data->out, "%s\n", instruction);
+        if(negate) fputs("NOTS\n", data->out);
+        break;
+    }
+    default: cg_fail(node, "This expression is not implemented yet.");
     }
 }
 
-void codegen_generate(AstNode *node, FILE *out)
+void cg_generate_statement(GeneratorData *data, const AstNode *node)
 {
-    if(node == NULL || out == NULL) return;
-    generate_instructions(node);
+    if (node == NULL) cg_fail(node, "Invalid node");
+
+    switch (node->kind)
+    {
+    case NODE_BLOCK:
+        //We want to process all statement blocks
+        for(size_t i = 0; i < node->as.block.count; i++) {
+            cg_generate_statement(data, node->as.block.items[i]);
+        }
+        break;
+    case NODE_CALL: {
+        if (!cg_is_print(node)) cg_fail(node, "Expected print");
+        if (node->as.call.args.count != 1) cg_fail(node, "Invalid print args");
+
+        const AstNode *arg = node->as.call.args.items[0];
+        if(arg->type == NULL) cg_fail(node, "Invalid print argument");
+
+        //currently does not support FUNEXP extension - TODO: implement print(hello())
+        if (arg->type->kind == TYPE_UNIT)
+        {
+            fputs("WRITE string@()\n", data->out);
+            break;
+        }
+
+        cg_generate_instructions(data, arg);
+        fputs("POPS GF@$print\n", data->out);
+        fputs("WRITE GF@$print\n", data->out);
+        break;
+    }
+    case NODE_VAR_DEF:
+        fprintf(data->out, "DEFVAR LF@$%s\n", node->as.var_def.name);
+        cg_generate_instructions(data, node->as.var_def.init);
+        fprintf(data->out, "POPS LF@$%s\n", node->as.var_def.name);
+        break;
+    case NODE_ASSIGN:
+        cg_generate_instructions(data, node->as.assign.value);
+        fprintf(data->out, "POPS LF@$%s\n", node->as.assign.name);
+        break;
+    default:
+        cg_fail(node, "Unsupported statement");
+        break;
+    }
+}
+
+static void cg_generate_function(GeneratorData *data, const AstNode *node)
+{
+    fprintf(data->out, "LABEL $%s\n", node->as.func.name);
+    fputs("PUSHFRAME\n", data->out);
+
+    //LF vars
+    fputs("DEFVAR LF@$s_l\n", data->out);
+    fputs("DEFVAR LF@$s_r\n", data->out);
+
+    cg_generate_statement(data, node->as.func.body);
+
+    fputs("POPFRAME\n", data->out);
+    fputs("RETURN\n", data->out);
+}
+
+void cg_generate(AstNode *node, FILE *out)
+{
+    if (node == NULL || out == NULL) cg_fail(node, "Invalid code generator node");
+    if (node->kind != NODE_PROGRAM) cg_fail(node, "Expected NODE_PROGRAM");
+
+    GeneratorData data = {out, 0};
+    const AstNode *main_func = NULL;
+
+    for (size_t i = 0; i < node->as.program.count; i++)
+    {
+        const AstNode *func = node->as.program.items[i];
+        if (func->kind != NODE_FUNC_DEF) cg_fail(func, "Expected function definition");
+        if (!func->as.func.is_main) continue;
+        if (main_func != NULL) cg_fail(func, "Found multiple main functions");
+        main_func = func;
+    }
+
+    //Validate that main function exists
+    if (main_func == NULL) cg_fail(node, "Main function not found");
     fputs(".IFJcode26\n", out);
-    if(node == NULL || out == NULL) return;
-    //need to implement that
+
+    //Global vars
+    fputs("DEFVAR GF@$print\n", out);
+
+    fputs("JUMP $cg_main\n", out);
+
+    //Generate all functions
+    for (size_t i = 0; i < node->as.program.count; i++)
+    {
+        cg_generate_function(&data, node->as.program.items[i]);
+    }
+
+    fputs("LABEL $cg_main\n", out);
+    fputs("CREATEFRAME\n", out);
+    fprintf(out, "CALL $%s\n", main_func->as.func.name); //for now supporting just one function - TODO: change
+
+    fputs("EXIT int@0\n", out);
 }
