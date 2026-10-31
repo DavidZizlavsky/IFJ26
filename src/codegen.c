@@ -16,22 +16,16 @@
 #include "ast.h"
 #include "error.h"
 
-typedef struct {
-    FILE *out;
-    int counter;
-} GeneratorData;
-
-// Method for terminating the program
 void fail(const AstNode *node, const char *message)
 {
     fprintf(stderr, "Code generator error at line: %d: %s\n", node != NULL ? node->line : 0, message);
     exit(ERR_INTERNAL);
 }
 
-// Checks whether the AST node type can be translated into IFJcode26
 bool is_supported(const AstNode *node)
 {
-    if (node == NULL) return false;
+    if (node == NULL)
+        return false;
 
     switch (node->kind)
     {
@@ -47,17 +41,17 @@ bool is_supported(const AstNode *node)
     }
 }
 
-// Determines whether the AST node calls the print function
 bool is_print(const AstNode *node)
 {
-    if (node == NULL || node->kind != NODE_CALL) return false;
-    if (node->as.call.name != NULL) return strcmp(node->as.call.name, "print") == 0;
+    if (node == NULL || node->kind != NODE_CALL)
+        return false;
+    if (node->as.call.name != NULL)
+        return strcmp(node->as.call.name, "print") == 0;
 
     const AstNode *callee = node->as.call.callee;
     return callee != NULL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
 }
 
-// Validates whether the node can be generated
 void check_before_generating(const AstNode *node)
 {
     if (node == NULL)
@@ -65,7 +59,7 @@ void check_before_generating(const AstNode *node)
         fail(node, "Missing statement");
         return;
     }
-    
+
     // Node, we need to go through all its items
     if (node->kind == NODE_BLOCK)
     {
@@ -82,7 +76,20 @@ void check_before_generating(const AstNode *node)
     }
 }
 
-// Translated nodes into instructions (IFJcode26)
+static void generate_string(FILE *out, const char *value)
+{
+    fputs("PUSHS string@", out);
+
+    for (size_t i = 0; value[i] != '\0'; i++) // loop until end of the string
+    {
+        unsigned char c = (unsigned char) value[i];
+        if (c <= 32 || c >= 127 || c == '#' || c == '\\') fprintf(out, "\\%03u", (unsigned) c); //For those char we need to use ASCII code
+        else fputc(c, out);
+    }
+
+    fputc('\n', out);
+}
+
 void generate_instructions(GeneratorData *data, const AstNode *node)
 {
     switch (node->kind)
@@ -94,7 +101,12 @@ void generate_instructions(GeneratorData *data, const AstNode *node)
         fprintf(data->out, "PUSHS float@%a\n", node->as.d);
         break;
     case NODE_STRING_LIT:
+    {
+        const char *string = node->as.s;
+        if (string == NULL) fail(node, "Invalid string");
+        generate_string(data->out, string);
         break;
+    }
     case NODE_BOOL_LIT:
         fprintf(data->out, "PUSHS bool@%s\n", node->as.b ? "true" : "false");
         break;
@@ -108,6 +120,7 @@ void generate_instructions(GeneratorData *data, const AstNode *node)
 
 void codegen_generate(AstNode *program, FILE *out)
 {
-    if(program == NULL || out == NULL) return;
-    //need to implement that
+    if (program == NULL || out == NULL)
+        return;
+    // need to implement that
 }

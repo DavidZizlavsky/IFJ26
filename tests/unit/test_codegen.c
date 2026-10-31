@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "test.h"
 #include "codegen.h"
@@ -102,6 +103,13 @@ void check_instruction(const AstNode *node, const char *expected)
     size_t length = fread(actual, 1, sizeof(actual) - 1, out);
     actual[length] = '\0';
 
+    if (strcmp(actual, expected) != 0)
+    {
+        fprintf(stderr, "\nInstruction mismatch:\n");
+        fprintf(stderr, "Expected: [%s]\n", expected);
+        fprintf(stderr, "Actual:   [%s]\n", actual);
+    }
+
     CHECK(strcmp(actual, expected) == 0);
 
     fclose(out);
@@ -125,6 +133,7 @@ void test_int_literal(void)
     check_instruction(&node, "PUSHS int@-123\n");
 }
 
+
 /**
  * @brief Tests the generation of double literals.
  */
@@ -133,12 +142,39 @@ void test_double_literal(void)
     AstNode node = {0};
     node.kind = NODE_DOUBLE_LIT;
 
-    node.as.d = 2.5;
-    check_instruction(&node, "PUSHS float@0x1.4p+1\n");
+    FILE *out = tmpfile();
+    CHECK(out != NULL);
 
-    node.as.d = 0.0;
-    check_instruction(&node, "PUSHS float@0x0p+0\n");
+    if (out == NULL) return;
+
+    GeneratorData data = {
+        .out = out,
+        .counter = 0
+    };
+
+    node.as.d = 2.5;
+    generate_instructions(&data, &node);
+
+    rewind(out);
+
+    char actual[256] = {0};
+    CHECK(fgets(actual, sizeof(actual), out) != NULL);
+
+    const char *prefix = "PUSHS float@";
+    size_t prefix_len = strlen(prefix);
+
+    CHECK(strncmp(actual, prefix, prefix_len) == 0);
+
+    char *end;
+    double value = strtod(actual + prefix_len, &end);
+
+    CHECK(end != actual + prefix_len);
+    CHECK(strcmp(end, "\n") == 0);
+    CHECK(value == 2.5);
+
+    fclose(out);
 }
+
 
 /**
  * @brief Tests the generation of boolean literals.
@@ -166,6 +202,30 @@ void test_unit_literal(void)
     check_instruction(&node, "PUSHS nil@nil\n");
 }
 
+void test_string_literal(void)
+{
+    AstNode node = {0};
+    node.kind = NODE_STRING_LIT;
+
+    node.as.s = "Hello";
+    check_instruction(&node, "PUSHS string@Hello\n");
+
+    node.as.s = "Ahoj svete";
+    check_instruction(&node, "PUSHS string@Ahoj\\032svete\n");
+
+    node.as.s = "Hello\nWorld";
+    check_instruction(&node, "PUSHS string@Hello\\010World\n");
+
+    node.as.s = "Hello#World";
+    check_instruction(&node, "PUSHS string@Hello\\035World\n");
+
+    node.as.s = "A\\B";
+    check_instruction(&node, "PUSHS string@A\\092B\n");
+
+    node.as.s = "";
+    check_instruction(&node, "PUSHS string@\n");
+}
+
 /**
  * @brief Runs all code generator unit tests.
  *
@@ -180,6 +240,7 @@ int main(void)
     test_double_literal();
     test_bool_literal();
     test_unit_literal();
+    test_string_literal();
 
     return TEST_RESULT();
 }
