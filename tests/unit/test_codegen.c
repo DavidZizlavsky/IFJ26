@@ -1,411 +1,330 @@
 /**
  * Project: IFJ26
- *
  * @file test_codegen.c
- * @brief Unit tests for IFJcode26 code generator
+ * @brief Independent unit tests for the current IFJcode26 generator.
  *
- * AI: ChatGPT, prompt: "Jak si udělat testovací rozhraní pro codegen.c?"
- * @author Michal Hlúch
+ * AI: ChatGPT, "Vytvoř pro codegen.c testovací rozhraní dle hlavičky test.h"
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
-#include <stdlib.h>
-
+#include <errno.h>
 #include "test.h"
-#include "codegen.h"
 #include "ast.h"
+#include "codegen.h"
 
-/**
- * @brief Tests recognition of the built-in print function.
- */
-void test_is_print(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_CALL;
-
-    node.as.call.name = "print";
-    CHECK(is_print(&node));
-
-    node.as.call.name = "readInt";
-    CHECK(!is_print(&node));
-
-    node.as.call.name = "println";
-    CHECK(!is_print(&node));
-
-    node.kind = NODE_INT_LIT;
-    CHECK(!is_print(&node));
-
-    CHECK(!is_print(NULL));
+/* Use real type objects: tests model a semantically analyzed AST. */
+static AstNode int_lit(long long value) {
+    AstNode n = {0}; n.kind = NODE_INT_LIT;
+    n.type = type_basic(TYPE_INT); n.as.i = value; return n;
+}
+static AstNode double_lit(double value) {
+    AstNode n = {0}; n.kind = NODE_DOUBLE_LIT;
+    n.type = type_basic(TYPE_DOUBLE); n.as.d = value; return n;
+}
+static AstNode string_lit(char *value) {
+    AstNode n = {0}; n.kind = NODE_STRING_LIT;
+    n.type = type_basic(TYPE_STRING); n.as.s = value; return n;
+}
+static AstNode bool_lit(bool value) {
+    AstNode n = {0}; n.kind = NODE_BOOL_LIT;
+    n.type = type_basic(TYPE_BOOL); n.as.b = value; return n;
+}
+static AstNode unit_lit(void) {
+    AstNode n = {0}; n.kind = NODE_UNIT_LIT;
+    n.type = type_basic(TYPE_UNIT); return n;
+}
+static AstNode var(char *name, TypeKind kind) {
+    AstNode n = {0}; n.kind = NODE_VAR;
+    n.type = type_basic(kind); n.as.var.name = name; return n;
+}
+static AstNode binop(TokenType op, AstNode *left, AstNode *right, TypeKind result) {
+    AstNode n = {0}; n.kind = NODE_BINOP;
+    n.type = type_basic(result); n.as.binop.op = op;
+    n.as.binop.left = left; n.as.binop.right = right; return n;
+}
+static AstNode print_call(AstNode *argument, AstNode **arguments) {
+    AstNode n = {0}; n.kind = NODE_CALL;
+    n.as.call.name = "print";
+    arguments[0] = argument;
+    n.as.call.args.items = arguments;
+    n.as.call.args.count = 1;
+    return n;
 }
 
-/**
- * @brief Generates an IFJcode26 instruction and checks
- * whether its output matches the expected string.
- *
- * @param node AST node to generate instructions from.
- * @param expected Expected IFJcode26 output.
+/*
+ * Compare emitted instructions line by line.
+ * A float instruction is checked numerically, because different C runtimes
+ * produce different but equivalent hexadecimal spellings with fprintf("%a").
+ * Other lines must match exactly.
  */
-void check_instruction(const AstNode *node, const char *expected)
-{
-    FILE *out = tmpfile();
-
-    CHECK(out != NULL);
-
-    if (out == NULL) {
-        return;
+static bool matching_output(const char *actual, const char *expected) {
+    while (*actual && *expected) {
+        const char *a_end = strchr(actual, '\n');
+        const char *e_end = strchr(expected, '\n');
+        if (a_end == NULL || e_end == NULL) return false;
+        size_t a_len = (size_t)(a_end - actual);
+        size_t e_len = (size_t)(e_end - expected);
+        const char prefix[] = "PUSHS float@";
+        size_t p = sizeof(prefix) - 1;
+        if (a_len >= p && e_len >= p &&
+            strncmp(actual, prefix, p) == 0 &&
+            strncmp(expected, prefix, p) == 0) {
+            char *ae = NULL, *ee = NULL;
+            errno = 0;
+            double av = strtod(actual + p, &ae);
+            double ev = strtod(expected + p, &ee);
+            if (ae != a_end || ee != e_end || av != ev) return false;
+        } else if (a_len != e_len || strncmp(actual, expected, a_len) != 0) {
+            return false;
+        }
+        actual = a_end + 1;
+        expected = e_end + 1;
     }
+    return *actual == '\0' && *expected == '\0';
+}
 
-    GeneratorData data = {
-        .out = out,
-        .counter = 0
+typedef enum { EMIT_EXPRESSION, EMIT_STATEMENT, EMIT_PROGRAM } EmitMode;
+
+static void expect_code(EmitMode mode, AstNode *node, const char *expected) {
+    FILE *file = tmpfile();
+    CHECK(file != NULL);
+    if (file == NULL) return;
+    GeneratorData data = { .out = file, .counter = 0 };
+    if (mode == EMIT_EXPRESSION) cg_generate_instructions(&data, node);
+    else if (mode == EMIT_STATEMENT) cg_generate_statement(&data, node);
+    else cg_generate(node, file);
+    CHECK(fflush(file) == 0);
+    long length = ftell(file);
+    CHECK(length >= 0);
+    if (length < 0) { fclose(file); return; }
+    rewind(file);
+    char *actual = malloc((size_t)length + 1);
+    CHECK(actual != NULL);
+    if (actual == NULL) { fclose(file); return; }
+    size_t bytes = fread(actual, 1, (size_t)length, file);
+    actual[bytes] = '\0';
+    CHECK(bytes == (size_t)length);
+    bool ok = matching_output(actual, expected);
+    if (!ok) fprintf(stderr, "\nExpected:\n%s\nActual:\n%s\n", expected, actual);
+    CHECK(ok);
+    free(actual);
+    fclose(file);
+}
+
+static void test_is_print(void) {
+    AstNode n = {0}; n.kind = NODE_CALL;
+    n.as.call.name = "print"; CHECK(cg_is_print(&n));
+    n.as.call.name = "println"; CHECK(!cg_is_print(&n));
+    n.as.call.name = NULL;
+    AstNode callee = var("print", TYPE_FUNC);
+    n.as.call.callee = &callee; CHECK(cg_is_print(&n));
+    callee.as.var.name = "other"; CHECK(!cg_is_print(&n));
+    CHECK(!cg_is_print(NULL));
+}
+
+static void test_literals(void) {
+    AstNode a = int_lit(42);
+    expect_code(EMIT_EXPRESSION, &a, "PUSHS int@42\n");
+    a.as.i = -123;
+    expect_code(EMIT_EXPRESSION, &a, "PUSHS int@-123\n");
+    AstNode d = double_lit(2.5);
+    expect_code(EMIT_EXPRESSION, &d, "PUSHS float@0x1.4p+1\n");
+    AstNode b = bool_lit(true);
+    expect_code(EMIT_EXPRESSION, &b, "PUSHS bool@true\n");
+    b.as.b = false;
+    expect_code(EMIT_EXPRESSION, &b, "PUSHS bool@false\n");
+    AstNode u = unit_lit();
+    expect_code(EMIT_EXPRESSION, &u, "PUSHS nil@nil\n");
+}
+
+static void test_strings(void) {
+    AstNode s = string_lit("Hello world");
+    expect_code(EMIT_EXPRESSION, &s, "PUSHS string@Hello\\032world\n");
+    s.as.s = "A\nB#C\\D";
+    expect_code(EMIT_EXPRESSION, &s, "PUSHS string@A\\010B\\035C\\092D\n");
+    s.as.s = "";
+    expect_code(EMIT_EXPRESSION, &s, "PUSHS string@\n");
+}
+
+static void test_variables(void) {
+    AstNode value = int_lit(10);
+    AstNode def = {0}; def.kind = NODE_VAR_DEF;
+    def.as.var_def.name = "x"; def.as.var_def.init = &value;
+    expect_code(EMIT_STATEMENT, &def,
+        "DEFVAR LF@$x\nPUSHS int@10\nPOPS LF@$x\n");
+    AstNode x = var("x", TYPE_INT);
+    expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$x\n");
+    AstNode replacement = int_lit(25);
+    AstNode assign = {0}; assign.kind = NODE_ASSIGN;
+    assign.as.assign.name = "x"; assign.as.assign.value = &replacement;
+    expect_code(EMIT_STATEMENT, &assign,
+        "PUSHS int@25\nPOPS LF@$x\n");
+    AstNode *statements[] = { &def, &assign };
+    AstNode block = {0}; block.kind = NODE_BLOCK;
+    block.as.block.items = statements; block.as.block.count = 2;
+    expect_code(EMIT_STATEMENT, &block,
+        "DEFVAR LF@$x\nPUSHS int@10\nPOPS LF@$x\n"
+        "PUSHS int@25\nPOPS LF@$x\n");
+}
+
+static void test_print(void) {
+    AstNode *args[1];
+    AstNode value = int_lit(42);
+    AstNode call = print_call(&value, args);
+    expect_code(EMIT_STATEMENT, &call,
+        "PUSHS int@42\nPOPS GF@$print\nWRITE GF@$print\n");
+    AstNode text = string_lit("Hello"); args[0] = &text;
+    expect_code(EMIT_STATEMENT, &call,
+        "PUSHS string@Hello\nPOPS GF@$print\nWRITE GF@$print\n");
+    AstNode unit = unit_lit(); args[0] = &unit;
+    expect_code(EMIT_STATEMENT, &call, "WRITE string@()\n");
+    AstNode unit_var = var("u", TYPE_UNIT); args[0] = &unit_var;
+    expect_code(EMIT_STATEMENT, &call, "WRITE string@()\n");
+}
+
+static void test_numeric_binary(void) {
+    AstNode a = int_lit(10), b = int_lit(3);
+    const struct { TokenType op; const char *instruction; } cases[] = {
+        {TOKEN_PLUS, "ADDS"}, {TOKEN_MINUS, "SUBS"},
+        {TOKEN_MUL, "MULS"}, {TOKEN_DIV, "IDIVS"},
+        {TOKEN_LESS_THAN, "LTS"}, {TOKEN_GREATER_THAN, "GTS"},
+        {TOKEN_EQUAL, "EQS"}
     };
-
-    generate_instructions(&data, node);
-
-    rewind(out);
-
-    char actual[256] = {0};
-    size_t length = fread(actual, 1, sizeof(actual) - 1, out);
-    actual[length] = '\0';
-
-    if (strcmp(actual, expected) != 0)
-    {
-        fprintf(stderr, "\nInstruction mismatch:\n");
-        fprintf(stderr, "Expected: [%s]\n", expected);
-        fprintf(stderr, "Actual:   [%s]\n", actual);
+    char expected[256];
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
+        AstNode n = binop(cases[i].op, &a, &b,
+            i >= 4 ? TYPE_BOOL : TYPE_INT);
+        snprintf(expected, sizeof(expected),
+            "PUSHS int@10\nPUSHS int@3\n%s\n", cases[i].instruction);
+        expect_code(EMIT_EXPRESSION, &n, expected);
     }
-
-    CHECK(strcmp(actual, expected) == 0);
-
-    fclose(out);
-}
-
-/**
- * @brief Tests the generation of integer literals.
- */
-void test_int_literal(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_INT_LIT;
-
-    node.as.i = 42;
-    check_instruction(&node, "PUSHS int@42\n");
-
-    node.as.i = 0;
-    check_instruction(&node, "PUSHS int@0\n");
-
-    node.as.i = -123;
-    check_instruction(&node, "PUSHS int@-123\n");
-}
-
-
-/**
- * @brief Tests the generation of double literals.
- */
-void test_double_literal(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_DOUBLE_LIT;
-
-    FILE *out = tmpfile();
-    CHECK(out != NULL);
-
-    if (out == NULL) return;
-
-    GeneratorData data = {
-        .out = out,
-        .counter = 0
+    const struct { TokenType op; const char *instr; } negated[] = {
+        {TOKEN_LESS_OR_EQUAL, "GTS"},
+        {TOKEN_GREATER_OR_EQUAL, "LTS"},
+        {TOKEN_NOT_EQUAL, "EQS"}
     };
-
-    node.as.d = 2.5;
-    generate_instructions(&data, &node);
-
-    rewind(out);
-
-    char actual[256] = {0};
-    CHECK(fgets(actual, sizeof(actual), out) != NULL);
-
-    const char *prefix = "PUSHS float@";
-    size_t prefix_len = strlen(prefix);
-
-    CHECK(strncmp(actual, prefix, prefix_len) == 0);
-
-    char *end;
-    double value = strtod(actual + prefix_len, &end);
-
-    CHECK(end != actual + prefix_len);
-    CHECK(strcmp(end, "\n") == 0);
-    CHECK(value == 2.5);
-
-    fclose(out);
+    for (size_t i = 0; i < sizeof(negated)/sizeof(negated[0]); ++i) {
+        AstNode n = binop(negated[i].op, &a, &b, TYPE_BOOL);
+        snprintf(expected, sizeof(expected),
+            "PUSHS int@10\nPUSHS int@3\n%s\nNOTS\n", negated[i].instr);
+        expect_code(EMIT_EXPRESSION, &n, expected);
+    }
 }
 
-
-/**
- * @brief Tests the generation of boolean literals.
- */
-void test_bool_literal(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_BOOL_LIT;
-
-    node.as.b = true;
-    check_instruction(&node, "PUSHS bool@true\n");
-
-    node.as.b = false;
-    check_instruction(&node, "PUSHS bool@false\n");
+static void test_double_and_conversion(void) {
+    AstNode d = double_lit(2.5), i = int_lit(10);
+    AstNode n = binop(TOKEN_PLUS, &i, &d, TYPE_DOUBLE);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS int@10\nINT2FLOATS\nPUSHS float@0x1.4p+1\nADDS\n");
+    n = binop(TOKEN_PLUS, &d, &i, TYPE_DOUBLE);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS float@0x1.4p+1\nPUSHS int@10\nINT2FLOATS\nADDS\n");
+    AstNode d2 = double_lit(2.0);
+    n = binop(TOKEN_DIV, &d, &d2, TYPE_DOUBLE);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS float@0x1.4p+1\nPUSHS float@0x1p+1\nDIVS\n");
 }
 
-/**
- * @brief Tests the generation of Unit literals.
- */
-void test_unit_literal(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_UNIT_LIT;
-
-    check_instruction(&node, "PUSHS nil@nil\n");
+static void test_string_binary(void) {
+    AstNode a = string_lit("abc"), b = string_lit("xyz");
+    AstNode n = binop(TOKEN_PLUS, &a, &b, TYPE_STRING);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS string@abc\nPUSHS string@xyz\n"
+        "POPS LF@$s_r\nPOPS LF@$s_l\n"
+        "CONCAT LF@$s_l LF@$s_l LF@$s_r\nPUSHS LF@$s_l\n");
+    n = binop(TOKEN_LESS_THAN, &a, &b, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS string@abc\nPUSHS string@xyz\nLTS\n");
+    n = binop(TOKEN_NOT_EQUAL, &a, &b, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS string@abc\nPUSHS string@xyz\nEQS\nNOTS\n");
 }
 
-void test_string_literal(void)
-{
-    AstNode node = {0};
-    node.kind = NODE_STRING_LIT;
-
-    node.as.s = "Hello";
-    check_instruction(&node, "PUSHS string@Hello\n");
-
-    node.as.s = "Ahoj svete";
-    check_instruction(&node, "PUSHS string@Ahoj\\032svete\n");
-
-    node.as.s = "Hello\nWorld";
-    check_instruction(&node, "PUSHS string@Hello\\010World\n");
-
-    node.as.s = "Hello#World";
-    check_instruction(&node, "PUSHS string@Hello\\035World\n");
-
-    node.as.s = "A\\B";
-    check_instruction(&node, "PUSHS string@A\\092B\n");
-
-    node.as.s = "";
-    check_instruction(&node, "PUSHS string@\n");
+static void test_bool_unit_binary(void) {
+    AstNode t = bool_lit(true), f = bool_lit(false);
+    AstNode n = binop(TOKEN_EQUAL, &t, &f, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS bool@true\nPUSHS bool@false\nEQS\n");
+    AstNode a = unit_lit(), b = unit_lit();
+    n = binop(TOKEN_NOT_EQUAL, &a, &b, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS nil@nil\nPUSHS nil@nil\nEQS\nNOTS\n");
 }
 
-void test_print_statement(void)
-{
-    AstNode literal = {0};
-    literal.kind = NODE_INT_LIT;
-    literal.as.i = 42;
-
-    AstNode *args[] = {&literal};
-
-    AstNode call = {0};
-    call.kind = NODE_CALL;
-    call.as.call.name = "print";
-    call.as.call.args.items = args;
-    call.as.call.args.count = 1;
-
-    FILE *out = tmpfile();
-    CHECK(out != NULL);
-    if (out == NULL) return;
-
-    GeneratorData data = {.out = out, .counter = 0};
-
-    generate_statement(&data, &call);
-
-    rewind(out);
-
-    char actual[256] = {0};
-    size_t len = fread(actual, 1, sizeof(actual) - 1, out);
-    actual[len] = '\0';
-
-    CHECK(strcmp(actual,
-        "PUSHS int@42\n"
-        "POPS GF@print\n"
-        "WRITE GF@print\n") == 0);
-
-    fclose(out);
+static void test_short_circuit(void) {
+    AstNode f = bool_lit(false), t = bool_lit(true);
+    AstNode n = binop(TOKEN_AND, &f, &t, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS bool@false\nPUSHS bool@true\n"
+        "JUMPIFNEQS $short_0\n"
+        "PUSHS bool@true\nJUMP $end_0\n"
+        "LABEL $short_0\nPUSHS bool@false\nLABEL $end_0\n");
+    n = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS bool@false\nPUSHS bool@true\n"
+        "JUMPIFEQS $short_0\n"
+        "PUSHS bool@true\nJUMP $end_0\n"
+        "LABEL $short_0\nPUSHS bool@true\nLABEL $end_0\n");
+    /* A nested boolean operator must use a different label number. */
+    AstNode inner = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
+    AstNode outer = binop(TOKEN_AND, &inner, &t, TYPE_BOOL);
+    expect_code(EMIT_EXPRESSION, &outer,
+        "PUSHS bool@false\nPUSHS bool@true\n"
+        "JUMPIFEQS $short_1\n"
+        "PUSHS bool@true\nJUMP $end_1\n"
+        "LABEL $short_1\nPUSHS bool@true\nLABEL $end_1\n"
+        "PUSHS bool@true\nJUMPIFNEQS $short_0\n"
+        "PUSHS bool@true\nJUMP $end_0\n"
+        "LABEL $short_0\nPUSHS bool@false\nLABEL $end_0\n");
 }
 
-void test_complete_program(void)
-{
-    // Literal: "Hello"
-    AstNode literal = {0};
-    literal.kind = NODE_STRING_LIT;
-    literal.as.s = "Hello";
+static void test_nested_arithmetic(void) {
+    AstNode a = int_lit(10), b = int_lit(5), c = int_lit(2);
+    AstNode sum = binop(TOKEN_PLUS, &a, &b, TYPE_INT);
+    AstNode product = binop(TOKEN_MUL, &sum, &c, TYPE_INT);
+    expect_code(EMIT_EXPRESSION, &product,
+        "PUSHS int@10\nPUSHS int@5\nADDS\nPUSHS int@2\nMULS\n");
+}
 
-    // Call: print("Hello")
-    AstNode *args[] = {&literal};
-
-    AstNode call = {0};
-    call.kind = NODE_CALL;
-    call.as.call.name = "print";
-    call.as.call.args.items = args;
-    call.as.call.args.count = 1;
-
-    // Function body
-    AstNode *statements[] = {&call};
-
-    AstNode block = {0};
-    block.kind = NODE_BLOCK;
-    block.as.block.items = statements;
-    block.as.block.count = 1;
-
-    // Main function
-    AstNode func = {0};
-    func.kind = NODE_FUNC_DEF;
-    func.as.func.name = "run";
-    func.as.func.is_main = true;
-    func.as.func.body = &block;
-
-    // Program
-    AstNode *functions[] = {&func};
-
-    AstNode program = {0};
-    program.kind = NODE_PROGRAM;
-    program.as.program.items = functions;
-    program.as.program.count = 1;
-
-    FILE *out = tmpfile();
-    CHECK(out != NULL);
-
-    if (out == NULL)
-        return;
-
-    cg_generate(&program, out);
-
-    rewind(out);
-
-    char actual[1024] = {0};
-    size_t length = fread(actual, 1, sizeof(actual) - 1, out);
-    actual[length] = '\0';
-
-    const char *expected =
+static void test_whole_program(void) {
+    AstNode hello = string_lit("Hello");
+    AstNode *args[1];
+    AstNode print = print_call(&hello, args);
+    AstNode *statements[] = { &print };
+    AstNode block = {0}; block.kind = NODE_BLOCK;
+    block.as.block.items = statements; block.as.block.count = 1;
+    AstNode function = {0}; function.kind = NODE_FUNC_DEF;
+    function.as.func.name = "run"; function.as.func.is_main = true;
+    function.as.func.body = &block;
+    AstNode *functions[] = { &function };
+    AstNode program = {0}; program.kind = NODE_PROGRAM;
+    program.as.program.items = functions; program.as.program.count = 1;
+    expect_code(EMIT_PROGRAM, &program,
         ".IFJcode26\n"
-        "DEFVAR GF@print\n"
-        "JUMP main\n"
-        "LABEL run\n"
-        "PUSHFRAME\n"
-        "PUSHS string@Hello\n"
-        "POPS GF@print\n"
-        "WRITE GF@print\n"
-        "POPFRAME\n"
-        "RETURN\n"
-        "LABEL main\n"
-        "CREATEFRAME\n"
-        "CALL run\n"
-        "EXIT int@0\n";
-
-    if (strcmp(actual, expected) != 0)
-    {
-        fprintf(stderr,
-                "Expected:\n%s\nActual:\n%s\n",
-                expected, actual);
-    }
-
-    CHECK(strcmp(actual, expected) == 0);
-
-    fclose(out);
+        "DEFVAR GF@$print\n"
+        "JUMP $cg_main\n"
+        "LABEL $run\nPUSHFRAME\n"
+        "DEFVAR LF@$s_l\nDEFVAR LF@$s_r\n"
+        "PUSHS string@Hello\nPOPS GF@$print\nWRITE GF@$print\n"
+        "POPFRAME\nRETURN\n"
+        "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n");
 }
 
-
-/**
- * @brief Tests the generation of variable definitions.
- *
- * AI: ChatGPT, prompt: "Vytvor unit test pro NODE_VAR_DEF"
- */
-void test_var_def_statement(void)
-{
-    // Test: val age = 20
-    AstNode literal = {0};
-    literal.kind = NODE_INT_LIT;
-    literal.as.i = 20;
-
-    AstNode var_def = {0};
-    var_def.kind = NODE_VAR_DEF;
-    var_def.as.var_def.name = "age";
-    var_def.as.var_def.is_var = false;
-    var_def.as.var_def.init = &literal;
-
-    FILE *out = tmpfile();
-    CHECK(out != NULL);
-
-    if (out == NULL)
-        return;
-
-    GeneratorData data = {
-        .out = out,
-        .counter = 0
-    };
-
-    generate_statement(&data, &var_def);
-
-    rewind(out);
-
-    char actual[256] = {0};
-    size_t length = fread(actual, 1, sizeof(actual) - 1, out);
-    actual[length] = '\0';
-
-    const char *expected =
-        "DEFVAR LF@age\n"
-        "PUSHS int@20\n"
-        "POPS LF@age\n";
-
-    CHECK(strcmp(actual, expected) == 0);
-
-    fclose(out);
-
-    // Test: var x = -5
-    literal.as.i = -5;
-    var_def.as.var_def.name = "x";
-    var_def.as.var_def.is_var = true;
-
-    out = tmpfile();
-    CHECK(out != NULL);
-
-    if (out == NULL)
-        return;
-
-    data.out = out;
-
-    generate_statement(&data, &var_def);
-
-    rewind(out);
-
-    memset(actual, 0, sizeof(actual));
-    length = fread(actual, 1, sizeof(actual) - 1, out);
-    actual[length] = '\0';
-
-    expected =
-        "DEFVAR LF@x\n"
-        "PUSHS int@-5\n"
-        "POPS LF@x\n";
-
-    CHECK(strcmp(actual, expected) == 0);
-
-    fclose(out);
-}
-
-
-/**
- * @brief Runs all code generator unit tests.
- *
- * @return 0 if all tests pass, 1 otherwise.
- */
-int main(void)
-{
+int main(void) {
     test_is_print();
-
-    test_int_literal();
-    test_double_literal();
-    test_bool_literal();
-    test_unit_literal();
-    test_string_literal();
-    test_print_statement();
-    test_complete_program();
-    test_var_def_statement();
-
+    test_literals();
+    test_strings();
+    test_variables();
+    test_print();
+    test_numeric_binary();
+    test_double_and_conversion();
+    test_string_binary();
+    test_bool_unit_binary();
+    test_short_circuit();
+    test_nested_arithmetic();
+    test_whole_program();
     return TEST_RESULT();
 }

@@ -7,7 +7,11 @@
  * @author Michal Hlúch
  */
 
+#ifndef CODEGEN_H
+#define CODEGEN_H
+
 #include <stdio.h>
+#include <stdbool.h>
 
 typedef struct AstNode AstNode;
 
@@ -23,14 +27,14 @@ typedef struct {
  * @param node the AST node
  * @param message the error message 
  */
-void fail(const AstNode *node, const char *message);
+void cg_fail(const AstNode *node, const char *message);
 
 /**
  * @brief Determines whether the AST node calls the print function.
  * 
  * @param node the AST node
  */
-bool is_print(const AstNode *node);
+bool cg_is_print(const AstNode *node);
 
 /**
  * @brief Translates nodes into instructions (IFJcode26).
@@ -38,7 +42,7 @@ bool is_print(const AstNode *node);
  * @param data the generator data
  * @param node the AST node
  */
-void generate_instructions(GeneratorData *data, const AstNode *node);
+void cg_generate_instructions(GeneratorData *data, const AstNode *node);
 
 /**
  * @brief Generates instructions for statements.
@@ -46,7 +50,7 @@ void generate_instructions(GeneratorData *data, const AstNode *node);
  * @param data the generator data
  * @param node the AST node
  */
-void generate_statement(GeneratorData *data, const AstNode *node);
+void cg_generate_statement(GeneratorData *data, const AstNode *node);
 
 /**
  * @brief Generates IFJcode26
@@ -55,3 +59,6 @@ void generate_statement(GeneratorData *data, const AstNode *node);
  * @param out output file where the generated instructions will be saved
  */
 void cg_generate(AstNode *program, FILE *out);
+
+
+#endif
