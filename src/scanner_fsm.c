@@ -253,12 +253,12 @@ bool fsm_is_final(FsmState state)
 {
     switch (state)
     {
+        case FSM_NONE:
         case FSM_START:
         case FSM_ID_START:
         case FSM_INT_DECOR:
         case FSM_DOUBLE_BEG:
         case FSM_DOUBLE_DECOR:
-        case FSM_DOUBLE_END:
         case FSM_DOUBLE_EXP_BEG:
         case FSM_DOUBLE_EXP_SIGN:
         case FSM_DOUBLE_EXP_DECOR:
@@ -276,11 +276,11 @@ bool fsm_is_final(FsmState state)
         case FSM_COMMENT_BLOCK_END1:
         case FSM_VERTICAL_LINE:
         case FSM_AMPERSAND:
-            return true;
-        case FSM_NONE:
+            return false;
         case FSM_ID:
         case FSM_INT:
         case FSM_DOUBLE:
+        case FSM_DOUBLE_END:
         case FSM_DOUBLE_EXP:
         case FSM_DOUBLE_EXP_END:
         case FSM_ZERO:
@@ -313,7 +313,7 @@ bool fsm_is_final(FsmState state)
         case FSM_LAMBDA:
         case FSM_EQUAL:
         case FSM_ERROR:
-            return false;
+            return true;
     }
-    return true;
+    return false;
 }
