@@ -119,7 +119,7 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         break;
         
     case NODE_VAR: 
-        fprintf(data->out, "PUSHS LF@$%s\n", node->as.var.name);
+        fprintf(data->out, "PUSHS LF@$cg_%s\n", node->as.var.name);
         break;
     
     case NODE_BINOP: {
@@ -162,10 +162,10 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             cg_generate_instructions(data, left);
             cg_generate_instructions(data, right);
 
-            fputs("POPS LF@$s_r\n", data->out);
-            fputs("POPS LF@$s_l\n", data->out);
-            fputs("CONCAT LF@$s_l LF@$s_l LF@$s_r\n", data->out);
-            fputs("PUSHS LF@$s_l\n", data->out);
+            fputs("POPS LF@$cg_s_r\n", data->out);
+            fputs("POPS LF@$cg_s_l\n", data->out);
+            fputs("CONCAT LF@$cg_s_l LF@$cg_s_l LF@$cg_s_r\n", data->out);
+            fputs("PUSHS LF@$cg_s_l\n", data->out);
             break;
         }
 
@@ -223,13 +223,13 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         break;
     }
     case NODE_VAR_DEF:
-        fprintf(data->out, "DEFVAR LF@$%s\n", node->as.var_def.name);
+        fprintf(data->out, "DEFVAR LF@$cg_%s\n", node->as.var_def.name);
         cg_generate_instructions(data, node->as.var_def.init);
-        fprintf(data->out, "POPS LF@$%s\n", node->as.var_def.name);
+        fprintf(data->out, "POPS LF@$cg_%s\n", node->as.var_def.name);
         break;
     case NODE_ASSIGN:
         cg_generate_instructions(data, node->as.assign.value);
-        fprintf(data->out, "POPS LF@$%s\n", node->as.assign.name);
+        fprintf(data->out, "POPS LF@$cg_%s\n", node->as.assign.name);
         break;
     default:
         cg_fail(node, "Unsupported statement");
@@ -243,8 +243,8 @@ static void cg_generate_function(GeneratorData *data, const AstNode *node)
     fputs("PUSHFRAME\n", data->out);
 
     //LF vars
-    fputs("DEFVAR LF@$s_l\n", data->out);
-    fputs("DEFVAR LF@$s_r\n", data->out);
+    fputs("DEFVAR LF@$cg_s_l\n", data->out);
+    fputs("DEFVAR LF@$cg_s_r\n", data->out);
 
     cg_generate_statement(data, node->as.func.body);
 
@@ -274,7 +274,7 @@ void cg_generate(AstNode *node, FILE *out)
     fputs(".IFJcode26\n", out);
 
     //Global vars
-    fputs("DEFVAR GF@$print\n", out);
+    fputs("DEFVAR GF@$cg_print\n", out);
 
     fputs("JUMP $cg_main\n", out);
 
