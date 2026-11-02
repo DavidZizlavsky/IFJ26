@@ -7,6 +7,9 @@
  * @author David Žižlavský
  */
 
+#ifndef DYNSTR_H
+#define DYNSTR_H
+
 #include <stddef.h>
 #include <stdbool.h>
 
@@ -76,3 +79,5 @@ char *dstr_copy(const DynStr *s);
  * @return Pointer to C-string or NULL on failure
  */
 char *str_dup(const char *str);
+
+#endif
