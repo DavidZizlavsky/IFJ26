@@ -121,7 +121,35 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
     case NODE_VAR: 
         fprintf(data->out, "PUSHS LF@$cg_%s\n", node->as.var.name);
         break;
-    
+
+    case NODE_UNOP: {
+        const AstNode *operand = node->as.unop.operand;
+        TokenType op = node->as.unop.op;
+        TypeKind type = operand->type->kind;
+
+        switch(op) {
+            case TOKEN_PLUS:
+                if (!cg_is_number(type)) cg_fail(node, "Invalid operand type for unary PLUS");
+                cg_generate_instructions(data, operand);
+                break;
+            case TOKEN_MINUS:
+                if (!cg_is_number(type)) cg_fail(node, "Invalid operand type for unary MINUS");
+                if (type == TYPE_INT) fputs("PUSHS int@0\n", data->out);
+                else fputs("PUSHS float@0x0p+0\n", data->out);
+                
+                cg_generate_instructions(data, operand);
+                fputs("SUBS\n", data->out);
+                break;
+            case TOKEN_NOT:
+                if (type != TYPE_BOOL) cg_fail(node, "Invalid operand type for NOT");
+                cg_generate_instructions(data, operand);
+                fputs("NOTS\n", data->out);
+                break;
+            default: cg_fail(node, "Unsupported unary operator");
+        }
+        break;
+    }
+
     case NODE_BINOP: {
         const AstNode *left = node->as.binop.left;
         const AstNode *right = node->as.binop.right;
@@ -218,8 +246,8 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         }
 
         cg_generate_instructions(data, arg);
-        fputs("POPS GF@$print\n", data->out);
-        fputs("WRITE GF@$print\n", data->out);
+        fputs("POPS GF@$cg_print\n", data->out);
+        fputs("WRITE GF@$cg_print\n", data->out);
         break;
     }
     case NODE_VAR_DEF:

@@ -53,6 +53,14 @@ static AstNode print_call(AstNode *argument, AstNode **arguments) {
     n.as.call.args.count = 1;
     return n;
 }
+static AstNode unop(TokenType op, AstNode *operand, TypeKind result) {
+    AstNode n = {0};
+    n.kind = NODE_UNOP;
+    n.type = type_basic(result);
+    n.as.unop.op = op;
+    n.as.unop.operand = operand;
+    return n;
+}
 
 /*
  * Compare emitted instructions line by line.
@@ -154,20 +162,20 @@ static void test_variables(void) {
     AstNode def = {0}; def.kind = NODE_VAR_DEF;
     def.as.var_def.name = "x"; def.as.var_def.init = &value;
     expect_code(EMIT_STATEMENT, &def,
-        "DEFVAR LF@$x\nPUSHS int@10\nPOPS LF@$x\n");
+        "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n");
     AstNode x = var("x", TYPE_INT);
-    expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$x\n");
+    expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$cg_x\n");
     AstNode replacement = int_lit(25);
     AstNode assign = {0}; assign.kind = NODE_ASSIGN;
     assign.as.assign.name = "x"; assign.as.assign.value = &replacement;
     expect_code(EMIT_STATEMENT, &assign,
-        "PUSHS int@25\nPOPS LF@$x\n");
+        "PUSHS int@25\nPOPS LF@$cg_x\n");
     AstNode *statements[] = { &def, &assign };
     AstNode block = {0}; block.kind = NODE_BLOCK;
     block.as.block.items = statements; block.as.block.count = 2;
     expect_code(EMIT_STATEMENT, &block,
-        "DEFVAR LF@$x\nPUSHS int@10\nPOPS LF@$x\n"
-        "PUSHS int@25\nPOPS LF@$x\n");
+        "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n"
+        "PUSHS int@25\nPOPS LF@$cg_x\n");
 }
 
 static void test_print(void) {
@@ -175,10 +183,10 @@ static void test_print(void) {
     AstNode value = int_lit(42);
     AstNode call = print_call(&value, args);
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS int@42\nPOPS GF@$print\nWRITE GF@$print\n");
+        "PUSHS int@42\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n");
     AstNode text = string_lit("Hello"); args[0] = &text;
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS string@Hello\nPOPS GF@$print\nWRITE GF@$print\n");
+        "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n");
     AstNode unit = unit_lit(); args[0] = &unit;
     expect_code(EMIT_STATEMENT, &call, "WRITE string@()\n");
     AstNode unit_var = var("u", TYPE_UNIT); args[0] = &unit_var;
@@ -233,8 +241,8 @@ static void test_string_binary(void) {
     AstNode n = binop(TOKEN_PLUS, &a, &b, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\n"
-        "POPS LF@$s_r\nPOPS LF@$s_l\n"
-        "CONCAT LF@$s_l LF@$s_l LF@$s_r\nPUSHS LF@$s_l\n");
+        "POPS LF@$cg_s_r\nPOPS LF@$cg_s_l\n"
+        "CONCAT LF@$cg_s_l LF@$cg_s_l LF@$cg_s_r\nPUSHS LF@$cg_s_l\n");
     n = binop(TOKEN_LESS_THAN, &a, &b, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\nLTS\n");
@@ -304,13 +312,90 @@ static void test_whole_program(void) {
     program.as.program.items = functions; program.as.program.count = 1;
     expect_code(EMIT_PROGRAM, &program,
         ".IFJcode26\n"
-        "DEFVAR GF@$print\n"
+        "DEFVAR GF@$cg_print\n"
         "JUMP $cg_main\n"
         "LABEL $run\nPUSHFRAME\n"
-        "DEFVAR LF@$s_l\nDEFVAR LF@$s_r\n"
-        "PUSHS string@Hello\nPOPS GF@$print\nWRITE GF@$print\n"
+        "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
+        "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n"
         "POPFRAME\nRETURN\n"
         "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n");
+}
+
+static void test_unary(void) {
+    // Unary minus - integer
+    AstNode a = int_lit(5);
+    AstNode n = unop(TOKEN_MINUS, &a, TYPE_INT);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS int@0\n"
+        "PUSHS int@5\n"
+        "SUBS\n");
+
+    // Unary minus - double
+    AstNode d = double_lit(2.5);
+    n = unop(TOKEN_MINUS, &d, TYPE_DOUBLE);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS float@0x0p+0\n"
+        "PUSHS float@0x1.4p+1\n"
+        "SUBS\n");
+
+    // Unary plus - integer
+    n = unop(TOKEN_PLUS, &a, TYPE_INT);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS int@5\n");
+
+    // Unary plus - double
+    n = unop(TOKEN_PLUS, &d, TYPE_DOUBLE);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS float@0x1.4p+1\n");
+
+    // Logical NOT - true
+    AstNode t = bool_lit(true);
+    n = unop(TOKEN_NOT, &t, TYPE_BOOL);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS bool@true\n"
+        "NOTS\n");
+
+    // Logical NOT - false
+    AstNode f = bool_lit(false);
+    n = unop(TOKEN_NOT, &f, TYPE_BOOL);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS bool@false\n"
+        "NOTS\n");
+
+    // Nested unary minus: -(-5)
+    AstNode inner = unop(TOKEN_MINUS, &a, TYPE_INT);
+    AstNode outer = unop(TOKEN_MINUS, &inner, TYPE_INT);
+
+    expect_code(EMIT_EXPRESSION, &outer,
+        "PUSHS int@0\n"
+        "PUSHS int@0\n"
+        "PUSHS int@5\n"
+        "SUBS\n"
+        "SUBS\n");
+
+    // Nested logical NOT: !!true
+    inner = unop(TOKEN_NOT, &t, TYPE_BOOL);
+    outer = unop(TOKEN_NOT, &inner, TYPE_BOOL);
+
+    expect_code(EMIT_EXPRESSION, &outer,
+        "PUSHS bool@true\n"
+        "NOTS\n"
+        "NOTS\n");
+
+    // Unary minus on variable: -x
+    AstNode x = var("x", TYPE_INT);
+    n = unop(TOKEN_MINUS, &x, TYPE_INT);
+
+    expect_code(EMIT_EXPRESSION, &n,
+        "PUSHS int@0\n"
+        "PUSHS LF@$cg_x\n"
+        "SUBS\n");
 }
 
 int main(void) {
@@ -326,5 +411,6 @@ int main(void) {
     test_short_circuit();
     test_nested_arithmetic();
     test_whole_program();
+    test_unary();
     return TEST_RESULT();
 }
