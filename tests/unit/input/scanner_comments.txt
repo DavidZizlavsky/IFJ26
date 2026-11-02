@@ -1,0 +1,9 @@
+//test
+/*comment\n\t\\*/
+/*
+idk
+what
+to
+type
+*/
+//// multi start

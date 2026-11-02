@@ -94,6 +94,35 @@ bool dstr_append(DynStr *s, const char *str)
     return true;
 }
 
+bool dstr_pop_chars_from_beg(DynStr *s, size_t count)
+{
+    if (count == 0) 
+        return true;
+    
+    if (count > s->len)
+        return false;
+
+    for (size_t i = count; i <= s->len; i++)
+    {
+        s->data[i - count] = s->data[i];
+    }
+    s->len = strlen(s->data);
+    return true;
+}
+
+bool dstr_pop_chars_from_end(DynStr *s, size_t count)
+{
+    if (count == 0) 
+        return true;
+    
+    if (count > s->len)
+        return false;
+
+    s->data[s->len - count] = '\0';
+    s->len = strlen(s->data);
+    return true;
+}
+
 char *dstr_copy(const DynStr *s)
 {
     char *copy = malloc(s->len + 1);
