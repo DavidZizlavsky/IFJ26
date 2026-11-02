@@ -45,11 +45,31 @@ static void test_clear_and_copy(void)
     free(copy);
     dstr_free(&s);
 }
+
+static void test_pops(void)
+{
+    DynStr s;
+    dstr_init(&s);
+    dstr_append(&s, "###TEST###");
+    CHECK(dstr_pop_chars_from_beg(&s, 3));
+    CHECK(strcmp(s.data, "TEST###") == 0);
+    CHECK(dstr_pop_chars_from_end(&s, 3));
+    CHECK(strcmp(s.data, "TEST") == 0);
+    CHECK(s.len == 4);
+    CHECK(!dstr_pop_chars_from_beg(&s, 5));
+    CHECK(!dstr_pop_chars_from_end(&s, 5));
+    CHECK(!dstr_pop_chars_from_end(&s, 200));
+    CHECK(dstr_pop_chars_from_end(&s, 4));
+    CHECK(s.len == 0);
+    CHECK(strcmp(s.data, "") == 0);
+    dstr_free(&s);
+}
  
 int main(void)
 {
     test_init_is_empty();
     test_append_grows();
     test_clear_and_copy();
+    test_pops();
     return TEST_RESULT();
 }

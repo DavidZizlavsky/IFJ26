@@ -65,6 +65,24 @@ bool dstr_append_char(DynStr *s, char c);
 bool dstr_append(DynStr *s, const char *str);
 
 /**
+ * @brief Pops certain number of characters from the begining
+ *
+ * @param s Pointer to dynamic string
+ * @param count Number of characters
+ * @return False on failure (invalid count parameter)
+ */
+bool dstr_pop_chars_from_beg(DynStr *s, size_t count);
+
+/**
+ * @brief Pops certain number of characters from the end
+ *
+ * @param s Pointer to dynamic string
+ * @param count Number of characters
+ * @return False on failure (invalid count parameter)
+ */
+bool dstr_pop_chars_from_end(DynStr *s, size_t count);
+
+/**
  * @brief Creates a C-string copy of dynamic string's content
  *
  * @param s Pointer to dynamic string
