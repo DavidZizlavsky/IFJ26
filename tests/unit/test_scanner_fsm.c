@@ -26,12 +26,15 @@ static FsmState test_run(const char *string)
 
 int main(void)
 {
+    // ID
     CHECK(test_run("abcd_123_456") == FSM_ID);
     CHECK(test_run("_a") == FSM_ID);
     CHECK(fsm_is_final(test_run("_")) == false);
     CHECK(test_run("_m_azAZ019__") == FSM_ID);
+    // ZERO
     CHECK(test_run("0") == FSM_ZERO);
     CHECK(!fsm_is_final(test_run("0.")));
+    // DOUBLE, INT, exponents
     CHECK(test_run("0.9") == FSM_DOUBLE);
     CHECK(test_run("1234567890") == FSM_INT);
     CHECK(test_run("987_654_321_000") == FSM_INT);
@@ -57,7 +60,11 @@ int main(void)
     CHECK(fsm_is_final(test_run("0.67D")));
     CHECK(fsm_is_final(test_run("7.32d")));
     CHECK(fsm_is_final(test_run("7.67D")));
+    // DOT
     CHECK(test_run(".") == FSM_DOT);
+    CHECK(!fsm_is_final(test_run("..")));
+    CHECK(!fsm_is_final(test_run(".aZ109")));
+    // @main
     CHECK(!fsm_is_final(test_run("@")));
     CHECK(!fsm_is_final(test_run("@a")));
     CHECK(!fsm_is_final(test_run("@m")));
@@ -66,6 +73,7 @@ int main(void)
     CHECK(test_run("@main") == FSM_MAIN4);
     CHECK(!fsm_is_final(test_run("@main1234")));
     CHECK(!fsm_is_final(test_run("@maining")));
+    // STRING
     CHECK(fsm_is_final(test_run("\"ab019 test \"")));
     CHECK(fsm_is_final(test_run("\" \\n\"")));
     CHECK(fsm_is_final(test_run("\"!_:?\\t\\r\\n\\\\\"")));
@@ -75,10 +83,12 @@ int main(void)
     CHECK(!fsm_is_final(test_run("\"str with new line \n \"")));
     CHECK(fsm_is_final(test_run("\"str with tab \t \"")));
     CHECK(fsm_is_final(test_run("\"##-.,!ůú)¨)=+-ö\"")));
+    // MULTI STRING
     CHECK(fsm_is_final(test_run("\"\"\" MULTI str \t test.,$§+-\\n \n \"\"\"")));
     CHECK(fsm_is_final(test_run("\"\"\" MULTI str end \"\"\"\"\"")));
     CHECK(!fsm_is_final(test_run("\"\"\" MULTI str missing end\"\"")));
     CHECK(!fsm_is_final(test_run("\"\"\" MULTI str missing end2")));
+    // COMMENTS
     CHECK(fsm_is_final(test_run("//line comment 01987,.-!\"(/')")));
     CHECK(!fsm_is_final(test_run("//line break on new line\n")));
     CHECK(fsm_is_final(test_run("//line break on new line\ttab")));
@@ -87,6 +97,7 @@ int main(void)
     CHECK(!fsm_is_final(test_run("/*tab\tnl\n\\\"\\m\n***")));
     CHECK(fsm_is_final(test_run("/*block 1-line only*/")));
     CHECK(test_run("/*block 1-line only*******/") == FSM_COMMENT_BLOCK_END2);
+    // LOGIC AND ARITMETIC OPERATORS
     CHECK(test_run("+") == FSM_PLUS);
     CHECK(test_run("-") == FSM_MINUS);
     CHECK(test_run("/") == FSM_DIV);
@@ -103,6 +114,22 @@ int main(void)
     CHECK(test_run("=") == FSM_ASSIGN);
     CHECK(test_run("=>") == FSM_LAMBDA);
     CHECK(test_run("==") == FSM_EQUAL);
+    CHECK(!fsm_is_final(test_run("+ ")));
+    CHECK(!fsm_is_final(test_run("- ")));
+    CHECK(!fsm_is_final(test_run("/ ")));
+    CHECK(!fsm_is_final(test_run("* ")));
+    CHECK(!fsm_is_final(test_run("! ")));
+    CHECK(!fsm_is_final(test_run("!= ")));
+    CHECK(!fsm_is_final(test_run("|| ")));
+    CHECK(!fsm_is_final(test_run("&& ")));
+    CHECK(!fsm_is_final(test_run("> ")));
+    CHECK(!fsm_is_final(test_run(">= ")));
+    CHECK(!fsm_is_final(test_run("< ")));
+    CHECK(!fsm_is_final(test_run("<- ")));
+    CHECK(!fsm_is_final(test_run("<= ")));
+    CHECK(!fsm_is_final(test_run("= ")));
+    CHECK(!fsm_is_final(test_run("=> ")));
+    CHECK(!fsm_is_final(test_run("== ")));
     CHECK(fsm_is_final(test_run("+")));
     CHECK(fsm_is_final(test_run("-")));
     CHECK(fsm_is_final(test_run("/")));
