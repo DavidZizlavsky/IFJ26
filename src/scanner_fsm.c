@@ -276,6 +276,7 @@ bool fsm_is_final(FsmState state)
         case FSM_COMMENT_BLOCK_END1:
         case FSM_VERTICAL_LINE:
         case FSM_AMPERSAND:
+        case FSM_ERROR:
             return false;
         case FSM_ID:
         case FSM_INT:
@@ -312,7 +313,6 @@ bool fsm_is_final(FsmState state)
         case FSM_ASSIGN:
         case FSM_LAMBDA:
         case FSM_EQUAL:
-        case FSM_ERROR:
             return true;
     }
     return false;
