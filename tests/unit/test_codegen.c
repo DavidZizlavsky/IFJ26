@@ -61,6 +61,22 @@ static AstNode unop(TokenType op, AstNode *operand, TypeKind result) {
     n.as.unop.operand = operand;
     return n;
 }
+static AstNode if_stmt(AstNode *cond, AstNode *then_b, AstNode *else_b) {
+    AstNode n = {0};
+    n.kind = NODE_IF;
+    n.as.if_stmt.cond = cond;
+    n.as.if_stmt.then_b = then_b;
+    n.as.if_stmt.else_b = else_b;
+    n.as.if_stmt.is_expr = false;
+    return n;
+}
+static AstNode while_stmt(AstNode *cond, AstNode *body) {
+    AstNode n = {0};
+    n.kind = NODE_WHILE;
+    n.as.while_stmt.cond = cond;
+    n.as.while_stmt.body = body;
+    return n;
+}
 
 /*
  * Compare emitted instructions line by line.
@@ -398,6 +414,190 @@ static void test_unary(void) {
         "SUBS\n");
 }
 
+static void test_if(void) {
+    // IF true with ELSE
+    AstNode condition = bool_lit(true);
+    AstNode then_value = int_lit(10);
+    AstNode else_value = int_lit(20);
+
+    AstNode *then_args[1];
+    AstNode *else_args[1];
+
+    AstNode then_call = print_call(&then_value, then_args);
+    AstNode else_call = print_call(&else_value, else_args);
+
+    AstNode n = if_stmt(&condition, &then_call, &else_call);
+
+    expect_code(EMIT_STATEMENT, &n,
+        "PUSHS bool@true\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_0\n"
+        "PUSHS int@10\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\n"
+        "PUSHS int@20\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "LABEL $cg_end_if_0\n");
+
+    // IF false with ELSE
+    condition.as.b = false;
+
+    expect_code(EMIT_STATEMENT, &n,
+        "PUSHS bool@false\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_0\n"
+        "PUSHS int@10\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\n"
+        "PUSHS int@20\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "LABEL $cg_end_if_0\n");
+
+    // IF without ELSE
+    condition.as.b = true;
+    n.as.if_stmt.else_b = NULL;
+
+    expect_code(EMIT_STATEMENT, &n,
+        "PUSHS bool@true\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_0\n"
+        "PUSHS int@10\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\n"
+        "LABEL $cg_end_if_0\n");
+
+    // IF with binary condition: 5 > 3
+    AstNode a = int_lit(5);
+    AstNode b = int_lit(3);
+    AstNode comparison = binop(TOKEN_GREATER_THAN, &a, &b, TYPE_BOOL);
+
+    n.as.if_stmt.cond = &comparison;
+
+    expect_code(EMIT_STATEMENT, &n,
+        "PUSHS int@5\n"
+        "PUSHS int@3\n"
+        "GTS\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_0\n"
+        "PUSHS int@10\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\n"
+        "LABEL $cg_end_if_0\n");
+
+    // Nested IF: unique labels
+    AstNode inner_cond = bool_lit(false);
+    AstNode inner = if_stmt(&inner_cond, &then_call, NULL);
+
+    AstNode outer_cond = bool_lit(true);
+    AstNode outer = if_stmt(&outer_cond, &inner, NULL);
+
+    expect_code(EMIT_STATEMENT, &outer,
+        "PUSHS bool@true\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_0\n"
+        "PUSHS bool@false\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_else_1\n"
+        "PUSHS int@10\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_end_if_1\n"
+        "LABEL $cg_else_1\n"
+        "LABEL $cg_end_if_1\n"
+        "JUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\n"
+        "LABEL $cg_end_if_0\n");
+}
+
+static void test_while(void) {
+    // WHILE true
+    AstNode condition = bool_lit(true);
+    AstNode value = int_lit(42);
+
+    AstNode *args[1];
+    AstNode body = print_call(&value, args);
+    AstNode n = while_stmt(&condition, &body);
+
+    expect_code(EMIT_STATEMENT, &n,
+        "LABEL $cg_while_0\n"
+        "PUSHS bool@true\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_end_while_0\n"
+        "PUSHS int@42\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_while_0\n"
+        "LABEL $cg_end_while_0\n");
+
+    // WHILE false
+    condition.as.b = false;
+
+    expect_code(EMIT_STATEMENT, &n,
+        "LABEL $cg_while_0\n"
+        "PUSHS bool@false\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_end_while_0\n"
+        "PUSHS int@42\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_while_0\n"
+        "LABEL $cg_end_while_0\n");
+
+    // WHILE x < 10
+    AstNode x = var("x", TYPE_INT);
+    AstNode limit = int_lit(10);
+    AstNode comparison = binop(TOKEN_LESS_THAN, &x, &limit, TYPE_BOOL);
+
+    n.as.while_stmt.cond = &comparison;
+
+    expect_code(EMIT_STATEMENT, &n,
+        "LABEL $cg_while_0\n"
+        "PUSHS LF@$cg_x\n"
+        "PUSHS int@10\n"
+        "LTS\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_end_while_0\n"
+        "PUSHS int@42\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_while_0\n"
+        "LABEL $cg_end_while_0\n");
+
+    // Nested WHILE loops
+    AstNode inner_cond = bool_lit(false);
+    AstNode inner = while_stmt(&inner_cond, &body);
+
+    AstNode outer_cond = bool_lit(true);
+    AstNode outer = while_stmt(&outer_cond, &inner);
+
+    expect_code(EMIT_STATEMENT, &outer,
+        "LABEL $cg_while_0\n"
+        "PUSHS bool@true\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_end_while_0\n"
+        "LABEL $cg_while_1\n"
+        "PUSHS bool@false\n"
+        "PUSHS bool@true\n"
+        "JUMPIFNEQS $cg_end_while_1\n"
+        "PUSHS int@42\n"
+        "POPS GF@$cg_print\n"
+        "WRITE GF@$cg_print\n"
+        "JUMP $cg_while_1\n"
+        "LABEL $cg_end_while_1\n"
+        "JUMP $cg_while_0\n"
+        "LABEL $cg_end_while_0\n");
+}
+
 int main(void) {
     test_is_print();
     test_literals();
@@ -412,5 +612,7 @@ int main(void) {
     test_nested_arithmetic();
     test_whole_program();
     test_unary();
+    test_if();
+    test_while();
     return TEST_RESULT();
 }

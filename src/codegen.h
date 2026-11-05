@@ -37,7 +37,7 @@ void cg_fail(const AstNode *node, const char *message);
 bool cg_is_print(const AstNode *node);
 
 /**
- * @brief Translates nodes into instructions (IFJcode26).
+ * @brief Generates instructions of node and saves the result on stack frame.
  * 
  * @param data the generator data
  * @param node the AST node
@@ -45,7 +45,7 @@ bool cg_is_print(const AstNode *node);
 void cg_generate_instructions(GeneratorData *data, const AstNode *node);
 
 /**
- * @brief Generates instructions for statements.
+ * @brief Generates statements of given node.
  * 
  * @param data the generator data
  * @param node the AST node

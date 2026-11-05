@@ -31,10 +31,15 @@ bool cg_is_print(const AstNode *node)
     return callee != NULL && callee->kind == NODE_VAR && strcmp(callee->as.var.name, "print") == 0;
 }
 
+/**
+ * @brief Generates string letters are in normal form, special characters are converted to ASCII code.
+ * 
+ * @param out the output file
+ * @param value the string value
+ */
 static void cg_generate_string(FILE *out, const char *value)
 {
     fputs("PUSHS string@", out);
-
     for (size_t i = 0; value[i] != '\0'; i++) // loop until end of the string
     {
         unsigned char c = (unsigned char)value[i];
@@ -45,6 +50,13 @@ static void cg_generate_string(FILE *out, const char *value)
     fputc('\n', out);
 }
 
+/**
+ * @brief Generates instructions for the given operands, converting them to the same type if necessary.
+ * 
+ * @param data the generator data
+ * @param left the left operand
+ * @param right the right operand
+ */
 static void cg_generate_operands(GeneratorData *data, const AstNode *left, const AstNode *right) {
     TypeKind lt = left->type->kind;
     TypeKind rt = right->type->kind;
@@ -59,10 +71,25 @@ static void cg_generate_operands(GeneratorData *data, const AstNode *left, const
     if (convert_right) fputs("INT2FLOATS\n", data->out);
 }
 
+/**
+ * @brief Checks whether the given type is a number (int or double).
+ * 
+ * @param kind the type kind
+ * @return true if the type is a number, otherwise false
+ */
 static bool cg_is_number(TypeKind kind) {
     return kind == TYPE_INT || kind == TYPE_DOUBLE;
 }
 
+/**
+ * @brief Returns the IFJcode26 instruction for the given operator.
+ * Also allows to negate whether the result should be negated (for <=, >=, !=).
+ * 
+ * @param op the binary operator
+ * @param ints whether both operands are integers
+ * @param negate a pointer to a boolean indicating whether the result should be negated
+ * @return the IFJcode26 instruction string
+ */
 static const char *cg_get_instruction(TokenType op, bool ints, bool *negate)
 {
     switch (op) {
@@ -86,10 +113,53 @@ static const char *cg_get_instruction(TokenType op, bool ints, bool *negate)
     }
 }
 
+/**
+ * @brief Validates given operator and operand types and determines wheteher it is valid.
+ * 
+ * @param op the binary operator
+ * @param strings whether both operands are strings
+ * @return true if the operator is valid, otherwise false
+ */
 static bool cg_is_valid_binop(TokenType op, bool strings) {
     bool allowed = op == TOKEN_EQUAL || op == TOKEN_NOT_EQUAL;
     bool string_allowed = op == TOKEN_LESS_THAN ||  op == TOKEN_GREATER_THAN || op == TOKEN_LESS_OR_EQUAL || op == TOKEN_GREATER_OR_EQUAL;
     return allowed || (strings && string_allowed);
+}
+
+/**
+ * @brief Generates if statement or expression.
+ * 
+ * @param data the generator data
+ * @param node the AST node
+ */
+static void cg_generate_if(GeneratorData *data, const AstNode *node) {
+    bool is_expr = node->as.if_stmt.is_expr;
+    AstNode *cond = node->as.if_stmt.cond;
+    AstNode *then_b = node->as.if_stmt.then_b;
+    AstNode *else_b = node->as.if_stmt.else_b;
+
+    int id = data->counter++;
+
+    cg_generate_instructions(data, cond);
+    fputs("PUSHS bool@true\n", data->out);
+
+    //If codition != true jump to else, otherwise run then
+    fprintf(data->out, "JUMPIFNEQS $cg_else_%d\n", id);
+
+    // generate instruction if its expr, otherwise statement
+    if(is_expr) cg_generate_instructions(data, then_b);
+    else cg_generate_statement(data, then_b);
+
+    fprintf(data->out, "JUMP $cg_end_if_%d\n", id);
+
+    // ELSE returns a value
+    fprintf(data->out, "LABEL $cg_else_%d\n", id);
+    if(else_b != NULL) {
+        if(is_expr) cg_generate_instructions(data, else_b);
+        else cg_generate_statement(data, else_b);
+    }
+
+    fprintf(data->out, "LABEL $cg_end_if_%d\n", id);
 }
 
 void cg_generate_instructions(GeneratorData *data, const AstNode *node)
@@ -215,6 +285,12 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         if(negate) fputs("NOTS\n", data->out);
         break;
     }
+
+    case NODE_IF:
+        if (!node->as.if_stmt.is_expr) cg_fail(node, "Expected expression if statement");
+        cg_generate_if(data, node);
+        break;
+    
     default: cg_fail(node, "This expression is not implemented yet.");
     }
 }
@@ -231,6 +307,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
             cg_generate_statement(data, node->as.block.items[i]);
         }
         break;
+
     case NODE_CALL: {
         if (!cg_is_print(node)) cg_fail(node, "Expected print");
         if (node->as.call.args.count != 1) cg_fail(node, "Invalid print args");
@@ -250,15 +327,47 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         fputs("WRITE GF@$cg_print\n", data->out);
         break;
     }
+
     case NODE_VAR_DEF:
         fprintf(data->out, "DEFVAR LF@$cg_%s\n", node->as.var_def.name);
         cg_generate_instructions(data, node->as.var_def.init);
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.var_def.name);
         break;
+
     case NODE_ASSIGN:
         cg_generate_instructions(data, node->as.assign.value);
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.assign.name);
         break;
+
+    case NODE_IF:
+        if (node->as.if_stmt.is_expr) cg_fail(node, "Expected non-expression if statement");
+        cg_generate_if(data, node);
+        break;
+
+    case NODE_WHILE: {
+        AstNode *cond = node->as.while_stmt.cond;
+        AstNode *body = node->as.while_stmt.body;
+
+        int id = data->counter++;
+
+        fprintf(data->out, "LABEL $cg_while_%d\n", id);
+        cg_generate_instructions(data, cond);
+        fputs("PUSHS bool@true\n", data->out);
+        fprintf(data->out, "JUMPIFNEQS $cg_end_while_%d\n", id); //Condition broke end the loop
+        //Run body
+        cg_generate_statement(data, body);
+        fprintf(data->out, "JUMP $cg_while_%d\n", id);
+
+        fprintf(data->out, "LABEL $cg_end_while_%d\n", id);
+        break;
+    }
+
+    case NODE_RETURN:
+        cg_generate_instructions(data, node->as.ret.value);
+        fputs("POPFRAME\n", data->out);
+        fputs("RETURN\n", data->out);
+        break;
+
     default:
         cg_fail(node, "Unsupported statement");
         break;
