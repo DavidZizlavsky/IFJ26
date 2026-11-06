@@ -283,26 +283,26 @@ static void test_short_circuit(void) {
     AstNode n = binop(TOKEN_AND, &f, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFNEQS $short_0\n"
-        "PUSHS bool@true\nJUMP $end_0\n"
-        "LABEL $short_0\nPUSHS bool@false\nLABEL $end_0\n");
+        "JUMPIFNEQS $cg_short_0\n"
+        "PUSHS bool@true\nJUMP $cg_end_0\n"
+        "LABEL $cg_short_0\nPUSHS bool@false\nLABEL $cg_end_0\n");
     n = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFEQS $short_0\n"
-        "PUSHS bool@true\nJUMP $end_0\n"
-        "LABEL $short_0\nPUSHS bool@true\nLABEL $end_0\n");
+        "JUMPIFEQS $cg_short_0\n"
+        "PUSHS bool@true\nJUMP $cg_end_0\n"
+        "LABEL $cg_short_0\nPUSHS bool@true\nLABEL $cg_end_0\n");
     /* A nested boolean operator must use a different label number. */
     AstNode inner = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
     AstNode outer = binop(TOKEN_AND, &inner, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &outer,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFEQS $short_1\n"
-        "PUSHS bool@true\nJUMP $end_1\n"
-        "LABEL $short_1\nPUSHS bool@true\nLABEL $end_1\n"
-        "PUSHS bool@true\nJUMPIFNEQS $short_0\n"
-        "PUSHS bool@true\nJUMP $end_0\n"
-        "LABEL $short_0\nPUSHS bool@false\nLABEL $end_0\n");
+        "JUMPIFEQS $cg_short_1\n"
+        "PUSHS bool@true\nJUMP $cg_end_1\n"
+        "LABEL $cg_short_1\nPUSHS bool@true\nLABEL $cg_end_1\n"
+        "PUSHS bool@true\nJUMPIFNEQS $cg_short_0\n"
+        "PUSHS bool@true\nJUMP $cg_end_0\n"
+        "LABEL $cg_short_0\nPUSHS bool@false\nLABEL $cg_end_0\n");
 }
 
 static void test_nested_arithmetic(void) {
