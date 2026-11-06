@@ -14,14 +14,16 @@ ifj26: $(SRCS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SRCS) -o ifj26
 
 unit: $(UNIT_NAMES:%=run-%)
+	@echo "UNIT TESTS: OK"
 
 unit-valgrind: $(UNIT_NAMES:%=run-valgrind-%)
+	@echo "UNIT TESTS AND VALGRIND: OK"
 
 run-%: tests/bin/%
 	@tests/bin/$*
 
 run-valgrind-%: tests/bin/%
-	@valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes -s -q tests/bin/$*
+	@valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 -q tests/bin/$*
 
 tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS) | tests/bin
 	@$(CC) $(CFLAGS) -Isrc $< $(LIB_SRCS) -o $@
