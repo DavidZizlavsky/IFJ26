@@ -93,6 +93,7 @@ void token_free_string(Token *token)
 {
     if (token->type == TOKEN_ID || token->type == TOKEN_STRING_LITERAL)
     {
+        if (token->value.s == NULL) return;
         free(token->value.s);
         token->value.s = NULL;
     }

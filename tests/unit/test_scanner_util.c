@@ -15,8 +15,13 @@
 static bool test_compare_decoded(const char *string, const char *expected)
 {
     DynStr dynstr;
-    if (!scanner_decode_string(string, &dynstr)) return false;
-    return strcmp(dynstr.data, expected) == 0;
+    bool result = scanner_decode_string(string, &dynstr);
+    if (result == true)
+    {
+        result = strcmp(dynstr.data, expected) == 0;
+    }
+    dstr_free(&dynstr);
+    return result;
 }
 
 // True if the result is as expected

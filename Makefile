@@ -15,8 +15,13 @@ ifj26: $(SRCS) $(HEADERS)
 
 unit: $(UNIT_NAMES:%=run-%)
 
+unit-valgrind: $(UNIT_NAMES:%=run-valgrind-%)
+
 run-%: tests/bin/%
 	@tests/bin/$*
+
+run-valgrind-%: tests/bin/%
+	@valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes -s -q tests/bin/$*
 
 tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS) | tests/bin
 	@$(CC) $(CFLAGS) -Isrc $< $(LIB_SRCS) -o $@
