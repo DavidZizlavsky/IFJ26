@@ -146,13 +146,13 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
     //If codition != true jump to else, otherwise run then
     fprintf(data->out, "JUMPIFNEQS $cg_else_%d\n", id);
 
-    // generate instruction if its expr, otherwise statement
+    //Generate instruction if its expr, otherwise statement
     if(is_expr) cg_generate_instructions(data, then_b);
     else cg_generate_statement(data, then_b);
 
     fprintf(data->out, "JUMP $cg_end_if_%d\n", id);
 
-    // ELSE returns a value
+    //ELSE returns a value
     fprintf(data->out, "LABEL $cg_else_%d\n", id);
     if(else_b != NULL) {
         if(is_expr) cg_generate_instructions(data, else_b);
@@ -234,7 +234,7 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             int id = data->counter++;
 
             cg_generate_instructions(data, left);
-            fputs("PUSHS bool@true\n", data->out); //comparing left value, whether the right is even needed
+            fputs("PUSHS bool@true\n", data->out); //Comparing left value, whether the right is even needed
 
             //If one of these success we know the result
             if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $short_%d\n", id);
