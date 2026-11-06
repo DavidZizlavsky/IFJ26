@@ -26,7 +26,7 @@ run-valgrind-%: tests/bin/%
 	@valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 -q tests/bin/$*
 
 tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS) | tests/bin
-	@$(CC) $(CFLAGS) -Isrc $< $(LIB_SRCS) -o $@
+	@$(CC) $(CFLAGS) -g -Isrc $< $(LIB_SRCS) -o $@
 
 tests/bin:
 	mkdir -p tests/bin
