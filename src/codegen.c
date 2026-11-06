@@ -237,19 +237,19 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             fputs("PUSHS bool@true\n", data->out); //Comparing left value, whether the right is even needed
 
             //If one of these success we know the result
-            if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $short_%d\n", id);
-            else fprintf(data->out, "JUMPIFEQS $short_%d\n", id);
+            if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $cg_short_%d\n", id);
+            else fprintf(data->out, "JUMPIFEQS $cg_short_%d\n", id);
 
             cg_generate_instructions(data, right);
-            fprintf(data->out, "JUMP $end_%d\n", id);
+            fprintf(data->out, "JUMP $cg_end_%d\n", id);
 
-            fprintf(data->out, "LABEL $short_%d\n", id);
+            fprintf(data->out, "LABEL $cg_short_%d\n", id);
             
             //Push the result
             if (op == TOKEN_AND) fputs("PUSHS bool@false\n", data->out);
             else fputs("PUSHS bool@true\n", data->out);
 
-            fprintf(data->out, "LABEL $end_%d\n", id);
+            fprintf(data->out, "LABEL $cg_end_%d\n", id);
             break;
         }
 
