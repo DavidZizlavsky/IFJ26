@@ -44,7 +44,7 @@ FsmState fsm_next(FsmState state, int input)
         case FSM_NONE:
             return FSM_NONE;
         case FSM_START:
-            if (input == ' ' || input == '\t') return FSM_START;
+            if (input == ' ' || input == '\t' || input == '\r') return FSM_START;
             if (isalpha(input)) return FSM_ID;
             if (input == '_') return FSM_ID_START;
             if (input == '<') return FSM_LESS_THAN;

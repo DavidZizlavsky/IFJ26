@@ -89,6 +89,7 @@ static Token scanner_make_token(TokenType type, int line)
                 error_exit(ERR_INTERNAL, line, "dstr_pop_chars_from_beg failed in scanner_make_token");
             if (!dstr_pop_chars_from_end(&string, 3))
                 error_exit(ERR_INTERNAL, line, "dstr_pop_chars_from_end failed in scanner_make_token");
+            token.value.s = dstr_copy(&string);
         } else
         {
             // Default string
@@ -96,14 +97,18 @@ static Token scanner_make_token(TokenType type, int line)
                 error_exit(ERR_INTERNAL, line, "dstr_pop_chars_from_beg failed in scanner_make_token");
             if (!dstr_pop_chars_from_end(&string, 1))
                 error_exit(ERR_INTERNAL, line, "dstr_pop_chars_from_end failed in scanner_make_token");
-            if (!scanner_decode_string(string.data, &string))
+            DynStr decoded;
+            if (!scanner_decode_string(string.data, &decoded))
                 error_exit(ERR_LEX, line, "Invalid string escape sequence");
+            token.value.s = dstr_copy(&decoded);
+            dstr_free(&decoded);
         }
-        token.value.s = dstr_copy(&string);
-        if (token.value.s == NULL)
-            error_exit(ERR_LEX, line, "dstr_copy failed failed in scanner_make_token");
-
+        
         dstr_free(&string);
+        
+        if (token.value.s == NULL)
+            error_exit(ERR_INTERNAL, line, "dstr_copy failed failed in scanner_make_token");
+        
         return token;
     }
     if (type == TOKEN_INT_LITERAL)
@@ -252,6 +257,14 @@ static Token scan_token(void)
         {
             unread_char(ch);
 
+            if (state == FSM_COMMENT_LINE || state == FSM_COMMENT_BLOCK_END2)
+            {
+                start_line = line;
+                dstr_clear(&lexeme);
+                state = FSM_START;
+                continue;
+            }
+
             if (state == FSM_DOUBLE_BEG)
             {
                 unread_char('.');
@@ -261,12 +274,6 @@ static Token scan_token(void)
 
             if (!fsm_is_final(state))
                 error_exit(ERR_LEX, start_line, "Invalid token '%s'", lexeme.data);
-
-            if (state == FSM_COMMENT_LINE || state == FSM_COMMENT_BLOCK_END2)
-            {
-                start_line = line;
-                continue;
-            }
 
             return scanner_finish_token(state, start_line);
         }
@@ -280,11 +287,6 @@ static Token scan_token(void)
         dstr_append_char(&lexeme, ch);
         state = next;
     }
-
-    Token token;
-    token.type = TOKEN_EOF;
-    token.line = line;
-    return token;
 }
 
 Token scanner_next(void)

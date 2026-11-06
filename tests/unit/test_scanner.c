@@ -110,7 +110,8 @@ int main(void)
         TOKEN_EOF
     );
     EXPECT_TOKENS(
-        "tests/unit/input/scanner_eof.txt", 
+        "tests/unit/input/scanner_comments.txt",
+        TOKEN_AND,
         TOKEN_EOF
     );
     return TEST_RESULT();
