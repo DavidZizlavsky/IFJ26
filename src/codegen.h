@@ -18,6 +18,7 @@ typedef struct AstNode AstNode;
 typedef struct {
     FILE *out;
     int counter;
+    bool unit_func;
 } GeneratorData;
 
 
