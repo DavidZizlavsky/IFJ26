@@ -15,6 +15,7 @@
 #include "codegen.h"
 #include "ast.h"
 #include "error.h"
+#include "symtable.h"
 
 void cg_fail(const AstNode *node, const char *message)
 {
@@ -124,6 +125,16 @@ static bool cg_is_valid_binop(TokenType op, bool strings) {
     bool allowed = op == TOKEN_EQUAL || op == TOKEN_NOT_EQUAL;
     bool string_allowed = op == TOKEN_LESS_THAN ||  op == TOKEN_GREATER_THAN || op == TOKEN_LESS_OR_EQUAL || op == TOKEN_GREATER_OR_EQUAL;
     return allowed || (strings && string_allowed);
+}
+
+/**
+ * @brief Checks whether the function returns unit
+ * 
+ * @param node the AST node
+ */
+static bool cg_is_unit(const AstNode *node)
+{
+    return node->as.func.ret_explicit &&  node->as.func.ret_type != NULL && node->as.func.ret_type->kind == TYPE_UNIT;
 }
 
 /**
@@ -290,6 +301,78 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         if (!node->as.if_stmt.is_expr) cg_fail(node, "Expected expression if statement");
         cg_generate_if(data, node);
         break;
+
+    case NODE_BLOCK: {
+        size_t count = node->as.block.count;
+
+        if (count == 0) {
+            fputs("PUSHS nil@nil\n", data->out);
+            break;
+        }
+
+        
+        //Generate statements for all block items but not for the last one
+        for (size_t i = 0; i < count - 1; i++) {
+            cg_generate_statement(data, node->as.block.items[i]);
+        }
+
+        const AstNode *last = node->as.block.items[count - 1];
+
+        switch (last->kind) {
+            case NODE_VAR_DEF:
+            case NODE_ASSIGN:
+            case NODE_WHILE:
+                cg_generate_statement(data, last);
+                fputs("PUSHS nil@nil\n", data->out);
+                break;
+
+            case NODE_RETURN:
+                cg_generate_statement(data, last);
+                break;
+
+            case NODE_IF:
+                if (last->as.if_stmt.is_expr) {
+                    cg_generate_instructions(data, last);
+                } else {
+                    cg_generate_statement(data, last);
+                    fputs("PUSHS nil@nil\n", data->out);
+                }
+                break;
+
+            default:
+                cg_generate_instructions(data, last);
+                break;
+        }
+
+        break;
+    }
+
+    case NODE_CALL: {
+        if (cg_is_print(node)) {
+            cg_generate_statement(data, node);
+            fputs("PUSHS nil@nil\n", data->out);
+            break;
+        }
+
+        size_t count = node->as.call.args.count;
+
+        //Generating args
+        for (size_t i = 0; i < count; i++) {
+            cg_generate_instructions(data, node->as.call.args.items[i]);
+        }
+
+        fputs("CREATEFRAME\n", data->out);
+
+        for (size_t i = count; i > 0; i--) {
+            size_t index = i - 1;
+
+            fprintf(data->out, "DEFVAR TF@$cg_arg_%zu\n", index);
+            fprintf(data->out, "POPS TF@$cg_arg_%zu\n", index);
+        }
+
+        fprintf(data->out, "CALL $%s\n", node->as.call.name);
+        break;
+    }
     
     default: cg_fail(node, "This expression is not implemented yet.");
     }
@@ -309,15 +392,21 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         break;
 
     case NODE_CALL: {
-        if (!cg_is_print(node)) cg_fail(node, "Expected print");
+        if (!cg_is_print(node)) {
+            cg_generate_instructions(data, node);
+            fputs("POPS GF@$cg_discard\n", data->out);
+            break;
+        }
+
         if (node->as.call.args.count != 1) cg_fail(node, "Invalid print args");
 
         const AstNode *arg = node->as.call.args.items[0];
         if(arg->type == NULL) cg_fail(node, "Invalid print argument");
 
-        //currently does not support FUNEXP extension - TODO: implement print(hello())
         if (arg->type->kind == TYPE_UNIT)
         {
+            cg_generate_instructions(data, arg);
+            fputs("POPS GF@$cg_discard\n", data->out);
             fputs("WRITE string@()\n", data->out);
             break;
         }
@@ -328,16 +417,34 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         break;
     }
 
-    case NODE_VAR_DEF:
+    case NODE_VAR_DEF: {
+        const AstNode *init = node->as.var_def.init;
+
         fprintf(data->out, "DEFVAR LF@$cg_%s\n", node->as.var_def.name);
-        cg_generate_instructions(data, node->as.var_def.init);
+
+        cg_generate_instructions(data, init);
+
+        if (node->as.var_def.sym->type->kind == TYPE_DOUBLE && init->type->kind == TYPE_INT) {
+            fputs("INT2FLOATS\n", data->out);
+        }
+
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.var_def.name);
         break;
+    }
 
-    case NODE_ASSIGN:
-        cg_generate_instructions(data, node->as.assign.value);
+    case NODE_ASSIGN: {
+        const AstNode *value = node->as.assign.value;
+
+        cg_generate_instructions(data, value);
+
+        if (node->as.assign.sym->type->kind == TYPE_DOUBLE &&
+            value->type->kind == TYPE_INT) {
+            fputs("INT2FLOATS\n", data->out);
+        }
+
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.assign.name);
         break;
+    }
 
     case NODE_IF:
         if (node->as.if_stmt.is_expr) cg_fail(node, "Expected non-expression if statement");
@@ -362,10 +469,38 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         break;
     }
 
-    case NODE_RETURN:
-        cg_generate_instructions(data, node->as.ret.value);
+    case NODE_RETURN: {
+        const AstNode *value = node->as.ret.value;
+        const AstNode *func = data->current_func;
+
+        if(value == NULL) {
+            fputs("PUSHS nil@nil\n", data->out);
+        } else {
+            cg_generate_instructions(data, value);
+
+            if (cg_is_unit(func)) {
+                fputs("POPS GF@$cg_discard\n", data->out);
+                fputs("PUSHS nil@nil\n", data->out);
+            } else if(func->as.func.ret_type->kind == TYPE_DOUBLE && value->type->kind == TYPE_INT) {
+                fputs("INT2FLOATS\n", data->out);
+            }
+        }
+
         fputs("POPFRAME\n", data->out);
         fputs("RETURN\n", data->out);
+        break;
+    }
+
+    case NODE_INT_LIT:
+    case NODE_DOUBLE_LIT:
+    case NODE_STRING_LIT:
+    case NODE_BOOL_LIT:
+    case NODE_UNIT_LIT:
+    case NODE_VAR:
+    case NODE_UNOP:
+    case NODE_BINOP:
+        cg_generate_instructions(data, node);
+        fputs("POPS GF@$cg_discard\n", data->out);
         break;
 
     default:
@@ -383,7 +518,23 @@ static void cg_generate_function(GeneratorData *data, const AstNode *node)
     fputs("DEFVAR LF@$cg_s_l\n", data->out);
     fputs("DEFVAR LF@$cg_s_r\n", data->out);
 
-    cg_generate_statement(data, node->as.func.body);
+    for (size_t i = 0; i < node->as.func.params.count; i++) {
+        const AstNode *param = node->as.func.params.items[i];
+
+        fprintf(data->out, "DEFVAR LF@$cg_%s\n", param->as.param.name);
+        fprintf(data->out, "MOVE LF@$cg_%s LF@$cg_arg_%zu\n", param->as.param.name, i);
+    }
+
+    AstNode *body = node->as.func.body;
+    data->current_func = node;
+
+    if(cg_is_unit(node)) {
+        cg_generate_statement(data, body);
+        fputs("PUSHS nil@nil\n", data->out);
+    } else {
+        cg_generate_instructions(data, body);
+        if(node->as.func.ret_type->kind == TYPE_DOUBLE && body->type->kind == TYPE_INT) fputs("INT2FLOATS\n", data->out);
+    }
 
     fputs("POPFRAME\n", data->out);
     fputs("RETURN\n", data->out);
@@ -394,7 +545,7 @@ void cg_generate(AstNode *node, FILE *out)
     if (node == NULL || out == NULL) cg_fail(node, "Invalid code generator node");
     if (node->kind != NODE_PROGRAM) cg_fail(node, "Expected NODE_PROGRAM");
 
-    GeneratorData data = {out, 0};
+    GeneratorData data = {out, 0, NULL};
     const AstNode *main_func = NULL;
 
     for (size_t i = 0; i < node->as.program.count; i++)
@@ -412,6 +563,7 @@ void cg_generate(AstNode *node, FILE *out)
 
     //Global vars
     fputs("DEFVAR GF@$cg_print\n", out);
+    fputs("DEFVAR GF@$cg_discard\n", out);
 
     fputs("JUMP $cg_main\n", out);
 
@@ -423,7 +575,7 @@ void cg_generate(AstNode *node, FILE *out)
 
     fputs("LABEL $cg_main\n", out);
     fputs("CREATEFRAME\n", out);
-    fprintf(out, "CALL $%s\n", main_func->as.func.name); //for now supporting just one function - TODO: change
+    fprintf(out, "CALL $%s\n", main_func->as.func.name);
 
     fputs("EXIT int@0\n", out);
 }
