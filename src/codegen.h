@@ -16,9 +16,9 @@
 typedef struct AstNode AstNode;
 
 typedef struct {
-    FILE *out;
-    int counter;
-    bool unit_func;
+    FILE *out; //Output file for generated IFJcode26
+    int counter; //To correctly generate unique jump labels
+    const AstNode *current_func; //Current function that is being generated
 } GeneratorData;
 
 
@@ -38,7 +38,7 @@ void cg_fail(const AstNode *node, const char *message);
 bool cg_is_print(const AstNode *node);
 
 /**
- * @brief Generates instructions of node and saves the result on stack frame.
+ * @brief Generates instructions of node and saves the result on stack.
  * 
  * @param data the generator data
  * @param node the AST node
