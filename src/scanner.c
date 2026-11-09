@@ -284,6 +284,8 @@ static Token scan_token(void)
     FsmState state = FSM_START;
     dstr_clear(&lexeme);
     int start_line = line;
+    int comment_depth = 0;
+    bool is_slash_last_symbol = false;
 
     while (true)
     {
@@ -318,6 +320,32 @@ static Token scan_token(void)
         }
 
         FsmState next = fsm_next(state, ch);
+
+        // Detect nested comment
+        if (state == FSM_COMMENT_BLOCK)
+        {
+            if (is_slash_last_symbol && ch == '*')
+            {
+                comment_depth++;
+                next = FSM_COMMENT_BLOCK;
+                is_slash_last_symbol = false;
+            }
+            else
+            {
+                is_slash_last_symbol = ch == '/';
+            }
+        }
+        else
+        {
+            is_slash_last_symbol = false;
+        }
+
+        // Unclosed nested comment
+        if (next == FSM_COMMENT_BLOCK_END2 && comment_depth > 0)
+        {
+            comment_depth--;
+            next = FSM_COMMENT_BLOCK;
+        }
 
         if (next != FSM_START)
         {

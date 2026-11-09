@@ -174,5 +174,9 @@ int main(void)
         TOKEN_DEDENT,
         TOKEN_EOF
     );
+    EXPECT_TOKENS(
+        "tests/unit/input/scanner_comments_nested.txt",
+        TOKEN_EOF
+    );
     return TEST_RESULT();
 }
