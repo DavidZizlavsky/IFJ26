@@ -302,16 +302,18 @@ static Token scan_token(void)
             if (bracket_depth > 0)
                 continue;
             
-            bool skip_token = line_has_token;
-            line_has_token = false;
             line_indent = 0;
             indent_has_tab = false;
             indent_scanning = true;
             start_line = line;
 
-            if (skip_token)
+            if (line_has_token)
+            {
+                line_has_token = false;
                 return scanner_make_token(TOKEN_EOL, line - 1);
+            }
 
+            line_has_token = false;
             continue;
         }
 
@@ -419,6 +421,8 @@ static Token next_token(void)
     int top = indent_stack[indent_stack_count];
     if (line_indent > top)
     {
+        if (indent_stack_count >= INDENT_STACK_MAX - 1)
+            error_exit(ERR_INTERNAL, line, "Indent stack limit");
         indent_stack_count++;
         indent_stack[indent_stack_count] = line_indent;
         token_stashed = token;
