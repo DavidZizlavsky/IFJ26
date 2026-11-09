@@ -44,7 +44,7 @@ static void expect_tokens(const char *path, const TokenType *expected, size_t co
 int main(void)
 {
     EXPECT_TOKENS(
-        "tests/unit/input/scanner_eof.txt", 
+        "tests/unit/input/scanner_eof.txt",
         TOKEN_EOF
     );
     EXPECT_TOKENS(
@@ -65,6 +65,7 @@ int main(void)
         TOKEN_ASSIGN,
         TOKEN_LAMBDA_ARROW,
         TOKEN_EQUAL,
+        TOKEN_EOL,
         TOKEN_EOF
     );
     EXPECT_TOKENS(
@@ -92,6 +93,7 @@ int main(void)
         TOKEN_DOUBLE_LITERAL,
         TOKEN_DOUBLE_LITERAL,
         TOKEN_INT_LITERAL,
+        TOKEN_EOL,
         TOKEN_EOF
     );
     EXPECT_TOKENS(
@@ -107,11 +109,69 @@ int main(void)
         TOKEN_STRING_LITERAL,
         TOKEN_STRING_LITERAL,
         TOKEN_STRING_LITERAL,
+        TOKEN_EOL,
         TOKEN_EOF
     );
     EXPECT_TOKENS(
         "tests/unit/input/scanner_comments.txt",
         TOKEN_AND,
+        TOKEN_EOL,
+        TOKEN_EOF
+    );
+    EXPECT_TOKENS(
+        "tests/unit/input/scanner_indentation1.txt",
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_DEDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_EOF
+    );
+    EXPECT_TOKENS(
+        "tests/unit/input/scanner_indentation2.txt",
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_DEDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_DEDENT,
+        TOKEN_DEDENT,
+        TOKEN_EOF
+    );
+    EXPECT_TOKENS(
+        "tests/unit/input/scanner_indentation3.txt",
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_DEDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_INDENT,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_DEDENT,
+        TOKEN_DEDENT,
         TOKEN_EOF
     );
     return TEST_RESULT();
