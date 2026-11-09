@@ -178,5 +178,13 @@ int main(void)
         "tests/unit/input/scanner_comments_nested.txt",
         TOKEN_EOF
     );
+    EXPECT_TOKENS(
+        "tests/unit/input/scanner_comments_blocks.txt",
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_ID,
+        TOKEN_EOL,
+        TOKEN_EOF
+    );
     return TEST_RESULT();
 }

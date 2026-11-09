@@ -5,6 +5,8 @@
  * @brief Scanner
  *
  * @author David Žižlavský
+ * 
+ * @note Code for indentation layer was co-writen by AI
  */
 
 #include "scanner.h"
@@ -14,7 +16,7 @@
 #include "error.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdbool.h>
+#include <string.h>
 
 // File descriptor
 static FILE *input;
@@ -73,6 +75,9 @@ static bool token_is_stashed;
 // Stashed token
 static Token token_stashed;
 
+// At the end of comment block the line mustnt contain token
+static bool line_must_end;
+
 static int read_char(void)
 {
     int ch = symbol_stack_count > 0 ? symbol_stack[--symbol_stack_count] : getc(input);
@@ -102,6 +107,7 @@ void scanner_init(FILE *stream)
     bracket_depth = 0;
     dedents_left = 0;
     token_is_stashed = false;
+    line_must_end = false;
     if (!dstr_init(&lexeme)) 
         error_exit(ERR_INTERNAL, 0, "dstr_init failed in scanner_init");
 }
@@ -308,6 +314,7 @@ static Token scan_token(void)
             indent_has_tab = false;
             indent_scanning = true;
             start_line = line;
+            line_must_end = false;
 
             if (line_has_token)
             {
@@ -355,6 +362,21 @@ static Token scan_token(void)
         if (next == FSM_NONE)
         {
             unread_char(ch);
+
+            if (state == FSM_COMMENT_BLOCK_END2 && bracket_depth == 0 && strchr(lexeme.data, '\n') != NULL)
+            {
+                // Block comment acts as EOL
+                dstr_clear(&lexeme);
+                state = FSM_START;
+                line_must_end = true;
+                if (line_has_token)
+                {
+                    line_has_token = false;
+                    return scanner_make_token(TOKEN_EOL, line);
+                }
+                start_line = line;
+                continue;
+            }
 
             if (state == FSM_COMMENT_LINE || state == FSM_COMMENT_BLOCK_END2)
             {
@@ -423,6 +445,11 @@ static Token next_token(void)
     if (token.type == TOKEN_EOL || token.type == TOKEN_EOF)
     {
         return token;
+    }
+
+    if (line_must_end)
+    {
+        error_exit(ERR_LEX, token.line, "Token after multi-line block comment");
     }
 
     if (token.type == TOKEN_BRACKET_LEFT)
