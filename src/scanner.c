@@ -40,6 +40,39 @@ static int symbol_stack_count = 0;
 // Dynamic string holding a lexeme
 static DynStr lexeme;
 
+// Maximum indent stack count
+#define INDENT_STACK_MAX 64
+
+// Stack for indentation layer
+static int indent_stack[INDENT_STACK_MAX];
+
+// Count of indentations on the stack
+static int indent_stack_count;
+
+// Number of indentation spaces for current line
+static int line_indent;
+
+// If the indentation is still being counted
+static bool indent_scanning;
+
+// If identation has any tabs in it
+static bool indent_has_tab;
+
+// If current line has atleast one token
+static bool line_has_token;
+
+// Current depth for brackets
+static int bracket_depth;
+
+// How many dedents are needed to return
+static int dedents_left;
+
+// Is token currently stashed?
+static bool token_is_stashed;
+
+// Stashed token
+static Token token_stashed;
+
 static int read_char(void)
 {
     int ch = symbol_stack_count > 0 ? symbol_stack[--symbol_stack_count] : getc(input);
@@ -60,6 +93,15 @@ void scanner_init(FILE *stream)
     line = 1;
     hasPeeked = false;
     symbol_stack_count = 0;
+    indent_stack[0] = 0;
+    indent_stack_count = 0;
+    line_indent = 0;
+    indent_scanning = true;
+    indent_has_tab = false;
+    line_has_token = false;
+    bracket_depth = 0;
+    dedents_left = 0;
+    token_is_stashed = false;
     if (!dstr_init(&lexeme)) 
         error_exit(ERR_INTERNAL, 0, "dstr_init failed in scanner_init");
 }
@@ -248,10 +290,37 @@ static Token scan_token(void)
         int ch = read_char();
         if (state == FSM_START && ch == EOF)
         {
+            if (line_has_token)
+            {
+                line_has_token = false;
+                return scanner_make_token(TOKEN_EOL, start_line);
+            }
             return scanner_make_token(TOKEN_EOF, start_line);
+        }
+        if (state == FSM_START && ch == '\n')
+        {
+            if (bracket_depth > 0)
+                continue;
+            
+            bool skip_token = line_has_token;
+            line_has_token = false;
+            line_indent = 0;
+            indent_has_tab = false;
+            indent_scanning = true;
+            start_line = line;
+
+            if (skip_token)
+                return scanner_make_token(TOKEN_EOL, line - 1);
+
+            continue;
         }
 
         FsmState next = fsm_next(state, ch);
+
+        if (next != FSM_START)
+        {
+            indent_scanning = false;
+        }
 
         if (next == FSM_NONE)
         {
@@ -281,12 +350,102 @@ static Token scan_token(void)
         if (state == FSM_START && next == FSM_START)
         {
             start_line = line;
+            if (indent_scanning)
+            {
+                if (ch == ' ')
+                    line_indent++;
+                else if (ch == '\t')
+                    indent_has_tab = true;
+            }
             continue;
         }
 
         dstr_append_char(&lexeme, ch);
         state = next;
     }
+}
+
+static Token next_token(void)
+{
+    if (dedents_left > 0)
+    {
+        dedents_left--;
+        return scanner_make_token(TOKEN_DEDENT, line);
+    }
+    if (token_is_stashed)
+    {
+        token_is_stashed = false;
+        return token_stashed;
+    }
+
+    Token token = scan_token();
+
+    if (token.type == TOKEN_EOF && indent_stack_count > 0)
+    {
+        // Close all open blocks
+        dedents_left = indent_stack_count - 1;
+        indent_stack_count = 0;
+        token_is_stashed = true;
+        token_stashed = token;
+        return scanner_make_token(TOKEN_DEDENT, token.line);
+    }
+
+    if (token.type == TOKEN_EOL || token.type == TOKEN_EOF)
+    {
+        return token;
+    }
+
+    if (token.type == TOKEN_BRACKET_LEFT)
+    {
+        bracket_depth++;
+    }
+
+    if (token.type == TOKEN_BRACKET_RIGHT && bracket_depth > 0)
+    {
+        bracket_depth--;
+    }
+
+    if (line_has_token)
+    {
+        return token;
+    }
+
+    line_has_token = true;
+    if (indent_has_tab)
+    {
+        error_exit(ERR_LEX, token.line, "Tab found in indentation");
+    }
+
+    int top = indent_stack[indent_stack_count];
+    if (line_indent > top)
+    {
+        indent_stack_count++;
+        indent_stack[indent_stack_count] = line_indent;
+        token_stashed = token;
+        token_is_stashed = true;
+        return scanner_make_token(TOKEN_INDENT, token.line);
+    }
+    else if (line_indent < top)
+    {
+        int count = 0;
+        while (indent_stack_count > 0 && indent_stack[indent_stack_count] > line_indent)
+        {
+            indent_stack_count--;
+            count++;
+        }
+
+        if (indent_stack[indent_stack_count] != line_indent)
+        {
+            error_exit(ERR_LEX, token.line, "Incorrect indentation");
+        }
+
+        dedents_left = count - 1;
+        token_stashed = token;
+        token_is_stashed = true;
+        return scanner_make_token(TOKEN_DEDENT, token.line);
+    }
+
+    return token;
 }
 
 Token scanner_next(void)
@@ -296,14 +455,14 @@ Token scanner_next(void)
         hasPeeked = false;
         return peeked;
     }
-    return scan_token();
+    return next_token();
 }
 
 Token scanner_peek(void)
 {
     if (!hasPeeked)
     {
-        peeked = scan_token();
+        peeked = next_token();
         hasPeeked = true;
     }
     return peeked;
