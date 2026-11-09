@@ -14,6 +14,7 @@
 #include "test.h"
 #include "ast.h"
 #include "codegen.h"
+#include "symtable.h"
 
 /* Use real type objects: tests model a semantically analyzed AST. */
 static AstNode int_lit(long long value) {
@@ -174,24 +175,58 @@ static void test_strings(void) {
 }
 
 static void test_variables(void) {
+    // Test AST includes the symbol data normally attached by semantic analysis.
+    SymData x_symbol = {0};
+    x_symbol.type = type_basic(TYPE_INT);
+
     AstNode value = int_lit(10);
     AstNode def = {0}; def.kind = NODE_VAR_DEF;
-    def.as.var_def.name = "x"; def.as.var_def.init = &value;
+    def.as.var_def.name = "x";
+    def.as.var_def.init = &value;
+    def.as.var_def.sym = &x_symbol;
     expect_code(EMIT_STATEMENT, &def,
         "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n");
+
     AstNode x = var("x", TYPE_INT);
+    x.as.var.sym = &x_symbol;
     expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$cg_x\n");
+
     AstNode replacement = int_lit(25);
     AstNode assign = {0}; assign.kind = NODE_ASSIGN;
-    assign.as.assign.name = "x"; assign.as.assign.value = &replacement;
+    assign.as.assign.name = "x";
+    assign.as.assign.value = &replacement;
+    assign.as.assign.sym = &x_symbol;
     expect_code(EMIT_STATEMENT, &assign,
         "PUSHS int@25\nPOPS LF@$cg_x\n");
+
     AstNode *statements[] = { &def, &assign };
     AstNode block = {0}; block.kind = NODE_BLOCK;
     block.as.block.items = statements; block.as.block.count = 2;
     expect_code(EMIT_STATEMENT, &block,
         "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n"
         "PUSHS int@25\nPOPS LF@$cg_x\n");
+}
+
+static void test_variable_int_to_double(void) {
+    // The variable's declared type controls conversion, not the initializer type.
+    SymData d_symbol = {0};
+    d_symbol.type = type_basic(TYPE_DOUBLE);
+
+    AstNode initial = int_lit(7);
+    AstNode def = {0}; def.kind = NODE_VAR_DEF;
+    def.as.var_def.name = "d";
+    def.as.var_def.init = &initial;
+    def.as.var_def.sym = &d_symbol;
+    expect_code(EMIT_STATEMENT, &def,
+        "DEFVAR LF@$cg_d\nPUSHS int@7\nINT2FLOATS\nPOPS LF@$cg_d\n");
+
+    AstNode replacement = int_lit(3);
+    AstNode assign = {0}; assign.kind = NODE_ASSIGN;
+    assign.as.assign.name = "d";
+    assign.as.assign.value = &replacement;
+    assign.as.assign.sym = &d_symbol;
+    expect_code(EMIT_STATEMENT, &assign,
+        "PUSHS int@3\nINT2FLOATS\nPOPS LF@$cg_d\n");
 }
 
 static void test_print(void) {
@@ -204,9 +239,11 @@ static void test_print(void) {
     expect_code(EMIT_STATEMENT, &call,
         "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n");
     AstNode unit = unit_lit(); args[0] = &unit;
-    expect_code(EMIT_STATEMENT, &call, "WRITE string@()\n");
+    expect_code(EMIT_STATEMENT, &call,
+        "PUSHS nil@nil\nPOPS GF@$cg_discard\nWRITE string@()\n");
     AstNode unit_var = var("u", TYPE_UNIT); args[0] = &unit_var;
-    expect_code(EMIT_STATEMENT, &call, "WRITE string@()\n");
+    expect_code(EMIT_STATEMENT, &call,
+        "PUSHS LF@$cg_u\nPOPS GF@$cg_discard\nWRITE string@()\n");
 }
 
 static void test_numeric_binary(void) {
@@ -322,6 +359,8 @@ static void test_whole_program(void) {
     block.as.block.items = statements; block.as.block.count = 1;
     AstNode function = {0}; function.kind = NODE_FUNC_DEF;
     function.as.func.name = "run"; function.as.func.is_main = true;
+    function.as.func.ret_type = type_basic(TYPE_UNIT);
+    function.as.func.ret_explicit = true;
     function.as.func.body = &block;
     AstNode *functions[] = { &function };
     AstNode program = {0}; program.kind = NODE_PROGRAM;
@@ -329,10 +368,12 @@ static void test_whole_program(void) {
     expect_code(EMIT_PROGRAM, &program,
         ".IFJcode26\n"
         "DEFVAR GF@$cg_print\n"
+        "DEFVAR GF@$cg_discard\n"
         "JUMP $cg_main\n"
         "LABEL $run\nPUSHFRAME\n"
         "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
         "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n"
+        "PUSHS nil@nil\n"
         "POPFRAME\nRETURN\n"
         "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n");
 }
@@ -603,6 +644,7 @@ int main(void) {
     test_literals();
     test_strings();
     test_variables();
+    test_variable_int_to_double();
     test_print();
     test_numeric_binary();
     test_double_and_conversion();
