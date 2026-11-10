@@ -119,6 +119,78 @@ static AstNode *parse_stmt(void) {
     return expr;
 }
 
+static AstNode *parse_param(void) {
+    int line = cur_tok.line;
+    if (cur_tok.type != TOKEN_ID) {
+        error_exit(ERR_SYNTAX, line, "Expected parameter name");
+    }
+    char *name = cur_tok.value.s;
+    next_tok();
+
+    expect(TOKEN_COLON, "':' after parameter name");
+    Type *t = parse_type();
+
+    AstNode *param = ast_new(NODE_PARAM, line);
+    if (param == NULL) {
+        error_exit(ERR_INTERNAL, line, "Memory allocation failed");
+    }
+    param->as.param.name = name;
+    param->as.param.type = t;
+
+    return param;
+}
+
+static AstNode *parse_func_def(bool is_main) {
+    int line = cur_tok.line;
+    expect(TOKEN_KW_DEF, "'def'");
+
+    if (cur_tok.type != TOKEN_ID) {
+        error_exit(ERR_SYNTAX, cur_tok.line, "Expected function name");
+    }
+    char *name = cur_tok.value.s;
+    next_tok();
+
+    AstNode *func = ast_new(NODE_FUNC_DEF, line);
+    if (func == NULL) {
+        error_exit(ERR_INTERNAL, line, "Memory allocation failed");
+    }
+    nodelist_init(&func->as.func.params);
+
+    expect(TOKEN_BRACKET_LEFT, "'('");
+    if (cur_tok.type != TOKEN_BRACKET_RIGHT) {
+        AstNode *p = parse_param();
+        if (!nodelist_push(&func->as.func.params, p)) {
+            error_exit(ERR_INTERNAL, cur_tok.line, "Memory allocation failed");
+        }
+        while (accept(TOKEN_COMMA)) {
+            p = parse_param();
+            if (!nodelist_push(&func->as.func.params, p)) {
+                error_exit(ERR_INTERNAL, cur_tok.line, "Memory allocation failed");
+            }
+        }
+    }
+    expect(TOKEN_BRACKET_RIGHT, "')'");
+
+    Type *ret_type = NULL;
+    bool ret_explicit = false;
+    if (accept(TOKEN_COLON)) {
+        ret_type = parse_type();
+        ret_explicit = true;
+    }
+
+    expect(TOKEN_ASSIGN, "'=' in function definition");
+
+    AstNode *body = parse_block_or_stmt();
+
+    func->as.func.name = name;
+    func->as.func.ret_type = ret_type;
+    func->as.func.ret_explicit = ret_explicit;
+    func->as.func.is_main = is_main;
+    func->as.func.body = body;
+
+    return func;
+}
+
 AstNode *parse_program(void) {
     next_tok();
     skip_eols();
@@ -140,10 +212,23 @@ AstNode *parse_program(void) {
         skip_eols();
     }
 
-    expect_stmt_end();
-    (void)accept;
-    (void)expect;
-    (void)parse_type;
+    while (cur_tok.type != TOKEN_EOF) {
+        bool is_main = false;
+        if (accept(TOKEN_MAIN)) {
+            is_main = true;
+            skip_eols();
+        }
+
+        if (cur_tok.type == TOKEN_KW_DEF) {
+            AstNode *fn = parse_func_def(is_main);
+            if (!nodelist_push(&prog->as.program, fn)) {
+                error_exit(ERR_INTERNAL, cur_tok.line, "Memory allocation failed");
+            }
+        } else {
+            error_exit(ERR_SYNTAX, cur_tok.line, "Expected function definition");
+        }
+        skip_eols();
+    }
 
     return prog;
 }
