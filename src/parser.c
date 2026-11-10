@@ -48,6 +48,9 @@ static void expect_stmt_end(void) {
     }
 }
 
+static AstNode *parse_stmt(void);
+static AstNode *parse_block(void);
+
 static Type *parse_type(void) {
     Type *t = NULL;
 
@@ -77,6 +80,43 @@ static Type *parse_type(void) {
     }
 
     return t;
+}
+
+static AstNode *parse_block_or_stmt(void) {
+    if (cur_tok.type == TOKEN_EOL) {
+        skip_eols();
+        return parse_block();
+    }
+    return parse_stmt();
+}
+
+static AstNode *parse_block(void) {
+    int line = cur_tok.line;
+    expect(TOKEN_INDENT, "indented block");
+
+    AstNode *block = ast_new(NODE_BLOCK, line);
+    if (block == NULL) {
+        error_exit(ERR_INTERNAL, line, "Memory allocation failed");
+    }
+    nodelist_init(&block->as.block);
+
+    skip_eols();
+    while (cur_tok.type != TOKEN_DEDENT && cur_tok.type != TOKEN_EOF) {
+        AstNode *stmt = parse_stmt();
+        if (!nodelist_push(&block->as.block, stmt)) {
+            error_exit(ERR_INTERNAL, cur_tok.line, "Memory allocation failed");
+        }
+        skip_eols();
+    }
+
+    expect(TOKEN_DEDENT, "end of block (dedent)");
+    return block;
+}
+
+static AstNode *parse_stmt(void) {
+    AstNode *expr = parse_expr();
+    expect_stmt_end();
+    return expr;
 }
 
 AstNode *parse_program(void) {
