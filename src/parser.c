@@ -114,10 +114,73 @@ static AstNode *parse_block(void) {
     return block_node;
 }
 
-static AstNode *parse_stmt(void) {
-    AstNode *expression = parse_expr();
+static AstNode *parse_var_def(void) {
+    int var_line = current_token.line;
+    bool is_mutable = (current_token.type == TOKEN_KW_VAR);
+    next_tok();
+
+    if (current_token.type != TOKEN_ID) {
+        error_exit(ERR_SYNTAX, current_token.line, "Variable name expected");
+    }
+    char *v_name = current_token.value.s;
+    next_tok();
+
+    Type *decl_type = NULL;
+    if (accept(TOKEN_COLON)) {
+        decl_type = parse_type();
+    }
+
+    expect(TOKEN_ASSIGN, "'=' in variable definition");
+    AstNode *init_expr = parse_expr();
+
+    AstNode *var_node = ast_new(NODE_VAR_DEF, var_line);
+    if (!var_node) {
+        error_exit(ERR_INTERNAL, var_line, "Malloc failed");
+    }
+    var_node->as.var_def.name = v_name;
+    var_node->as.var_def.is_var = is_mutable;
+    var_node->as.var_def.declared = decl_type;
+    var_node->as.var_def.init = init_expr;
+
     expect_stmt_end();
-    return expression;
+    return var_node;
+}
+
+static AstNode *parse_return(void) {
+    int ret_line = current_token.line;
+    expect(TOKEN_KW_RETURN, "'return'");
+
+    AstNode *ret_val = NULL;
+    if (current_token.type != TOKEN_EOL && current_token.type != TOKEN_SEMICOLON &&
+        current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF) {
+        ret_val = parse_expr();
+    }
+
+    AstNode *r_node = ast_new(NODE_RETURN, ret_line);
+    if (!r_node) {
+        error_exit(ERR_INTERNAL, ret_line, "Malloc failed");
+    }
+    r_node->as.ret.value = ret_val;
+
+    expect_stmt_end();
+    return r_node;
+}
+
+static AstNode *parse_stmt(void) {
+    switch (current_token.type) {
+        case TOKEN_KW_VAL:
+        case TOKEN_KW_VAR:
+            return parse_var_def();
+
+        case TOKEN_KW_RETURN:
+            return parse_return();
+
+        default: {
+            AstNode *expression = parse_expr();
+            expect_stmt_end();
+            return expression;
+        }
+    }
 }
 
 static AstNode *parse_param(void) {
