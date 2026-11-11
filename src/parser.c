@@ -48,7 +48,29 @@ static void expect_stmt_end(void) {
     }
 }
 
-static AstNode *parse_stmt(void);
+static AstNode *parse_stmt(void) {
+    switch (current_token.type) {
+        case TOKEN_KW_VAL:
+        case TOKEN_KW_VAR:
+            return parse_var_def();
+
+        case TOKEN_KW_IF:
+            return parse_if();
+
+        case TOKEN_KW_WHILE:
+            return parse_while();
+
+        case TOKEN_KW_RETURN:
+            return parse_return();
+
+        default: {
+            AstNode *expression = parse_expr();
+            expect_stmt_end();
+            return expression;
+        }
+    }
+}
+
 static AstNode *parse_block(void);
 
 static Type *parse_type(void) {
@@ -144,6 +166,56 @@ static AstNode *parse_var_def(void) {
 
     expect_stmt_end();
     return var_node;
+}
+
+static AstNode *parse_if(void) {
+    int if_line = current_token.line;
+    expect(TOKEN_KW_IF, "'if'");
+
+    AstNode *condition = parse_expr();
+    expect(TOKEN_KW_THEN, "'then'");
+
+    AstNode *then_branch = parse_block_or_stmt();
+    AstNode *else_branch = NULL;
+
+    skip_eols();
+    if (accept(TOKEN_KW_ELSE)) {
+        if (current_token.type == TOKEN_KW_IF) {
+            else_branch = parse_if();
+        } else {
+            else_branch = parse_block_or_stmt();
+        }
+    }
+
+    AstNode *if_node = ast_new(NODE_IF, if_line);
+    if (!if_node) {
+        error_exit(ERR_INTERNAL, if_line, "Malloc failed");
+    }
+    if_node->as.if_stmt.cond = condition;
+    if_node->as.if_stmt.then_b = then_branch;
+    if_node->as.if_stmt.else_b = else_branch;
+    if_node->as.if_stmt.is_expr = false;
+
+    return if_node;
+}
+
+static AstNode *parse_while(void) {
+    int w_line = current_token.line;
+    expect(TOKEN_KW_WHILE, "'while'");
+
+    AstNode *w_cond = parse_expr();
+    expect(TOKEN_KW_DO, "'do'");
+
+    AstNode *w_body = parse_block_or_stmt();
+
+    AstNode *w_node = ast_new(NODE_WHILE, w_line);
+    if (!w_node) {
+        error_exit(ERR_INTERNAL, w_line, "Malloc failed");
+    }
+    w_node->as.while_stmt.cond = w_cond;
+    w_node->as.while_stmt.body = w_body;
+
+    return w_node;
 }
 
 static AstNode *parse_return(void) {
