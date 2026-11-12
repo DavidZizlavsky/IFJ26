@@ -244,8 +244,38 @@ static AstNode *parse_stmt(void) {
         case TOKEN_KW_VAR:
             return parse_var_def();
 
+        case TOKEN_KW_IF:
+            return parse_if();
+
+        case TOKEN_KW_WHILE:
+            return parse_while();
+
         case TOKEN_KW_RETURN:
             return parse_return();
+
+        case TOKEN_ID: {
+            Token next_t = scanner_peek();
+            if (next_t.type == TOKEN_ASSIGN) {
+                int a_line = current_token.line;
+                char *a_name = current_token.value.s;
+                next_tok();
+                next_tok();
+
+                AstNode *a_val = parse_expr();
+                AstNode *a_node = ast_new(NODE_ASSIGN, a_line);
+                if (!a_node) {
+                    error_exit(ERR_INTERNAL, a_line, "Malloc failed");
+                }
+                a_node->as.assign.name = a_name;
+                a_node->as.assign.value = a_val;
+
+                expect_stmt_end();
+                return a_node;
+            }
+            AstNode *expression = parse_expr();
+            expect_stmt_end();
+            return expression;
+        }
 
         default: {
             AstNode *expression = parse_expr();
