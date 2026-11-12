@@ -33,6 +33,224 @@ bool cg_is_print(const AstNode *node)
 }
 
 /**
+ * @brief Generates built-in functions.
+ * 
+ * @param data the generator data
+ * 
+ * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr based on the IFJcode26 specifications."
+ */
+static void cg_generate_built_in_functions(GeneratorData *data) {
+    // readLine(): String
+    fputs("LABEL $readLine\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_input\n"
+        "READ LF@$cg_input string\n"
+        "JUMPIFNEQ $cg_readLine_ok LF@$cg_input nil@nil\n"
+        "MOVE LF@$cg_input string@\n"
+        "LABEL $cg_readLine_ok\n"
+        "PUSHS LF@$cg_input\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+    // readInt(): Int
+    fputs("LABEL $readInt\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_input\n"
+        "READ LF@$cg_input int\n"
+        "JUMPIFNEQ $cg_readInt_ok LF@$cg_input nil@nil\n"
+        "MOVE LF@$cg_input int@0\n"
+        "LABEL $cg_readInt_ok\n"
+        "PUSHS LF@$cg_input\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+    // readDouble(): Double
+    fputs("LABEL $readDouble\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_input\n"
+        "READ LF@$cg_input float\n"
+        "JUMPIFNEQ $cg_readDouble_ok LF@$cg_input nil@nil\n"
+        "MOVE LF@$cg_input float@0x0p+0\n"
+        "LABEL $cg_readDouble_ok\n"
+        "PUSHS LF@$cg_input\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+        
+    // readBoolean(): Boolean
+    fputs("LABEL $readBoolean\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_input\n"
+        "READ LF@$cg_input bool\n"
+        "JUMPIFNEQ $cg_readBoolean_ok LF@$cg_input nil@nil\n"
+        "MOVE LF@$cg_input bool@false\n"
+        "LABEL $cg_readBoolean_ok\n"
+        "PUSHS LF@$cg_input\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+    // toInt(value: Double): Int
+    fputs("LABEL $toInt\n"
+        "PUSHFRAME\n"
+        "PUSHS LF@$cg_arg_0\n"
+        "FLOAT2INTS\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+    // strLength(value: String): Int
+    fputs("LABEL $strLength\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_result\n"
+        "STRLEN LF@$cg_result LF@$cg_arg_0\n"
+        "PUSHS LF@$cg_result\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+
+    // toStr(value: Any): String
+    fputs("LABEL $toStr\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_result\n"
+        "DEFVAR LF@$cg_type\n"
+
+        // Determine argument type
+        "TYPE LF@$cg_type LF@$cg_arg_0\n"
+        "JUMPIFEQ $cg_toStr_int LF@$cg_type string@int\n"
+        "JUMPIFEQ $cg_toStr_float LF@$cg_type string@float\n"
+        "JUMPIFEQ $cg_toStr_string LF@$cg_type string@string\n"
+        "JUMPIFEQ $cg_toStr_bool LF@$cg_type string@bool\n"
+        "JUMPIFEQ $cg_toStr_unit LF@$cg_type string@nil\n"
+        "EXIT int@53\n"
+
+        // Int
+        "LABEL $cg_toStr_int\n"
+        "INT2STR LF@$cg_result LF@$cg_arg_0\n"
+        "JUMP $cg_toStr_end\n"
+
+        // Double
+        "LABEL $cg_toStr_float\n"
+        "FLOAT2STR LF@$cg_result LF@$cg_arg_0\n"
+        "JUMP $cg_toStr_end\n"
+
+        // String
+        "LABEL $cg_toStr_string\n"
+        "MOVE LF@$cg_result LF@$cg_arg_0\n"
+        "JUMP $cg_toStr_end\n"
+
+        // Boolean
+        "LABEL $cg_toStr_bool\n"
+        "MOVE LF@$cg_result string@false\n"
+        "JUMPIFNEQ $cg_toStr_end LF@$cg_arg_0 bool@true\n"
+        "MOVE LF@$cg_result string@true\n"
+        "JUMP $cg_toStr_end\n"
+
+        // Unit
+        "LABEL $cg_toStr_unit\n"
+        "MOVE LF@$cg_result string@()\n"
+
+        // Return result
+        "LABEL $cg_toStr_end\n"
+        "PUSHS LF@$cg_result\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+    // chr(code: Int): String
+    fputs("LABEL $chr\n"
+        "PUSHFRAME\n"
+        "PUSHS LF@$cg_arg_0\n"
+        "INT2CHARS\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+
+    // ord(value: String, index: Int): Int
+    fputs("LABEL $ord\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_len\n"
+        "DEFVAR LF@$cg_cond\n"
+        "DEFVAR LF@$cg_result\n"
+
+        "STRLEN LF@$cg_len LF@$cg_arg_0\n"
+
+        // Check negative index
+        "LT LF@$cg_cond LF@$cg_arg_1 int@0\n"
+        "JUMPIFEQ $cg_ord_invalid LF@$cg_cond bool@true\n"
+
+        // Check index < string length
+        "LT LF@$cg_cond LF@$cg_arg_1 LF@$cg_len\n"
+        "JUMPIFEQ $cg_ord_invalid LF@$cg_cond bool@false\n"
+
+        "STRI2INT LF@$cg_result LF@$cg_arg_0 LF@$cg_arg_1\n"
+        "JUMP $cg_ord_end\n"
+
+        "LABEL $cg_ord_invalid\n"
+        "MOVE LF@$cg_result int@-1\n"
+
+        "LABEL $cg_ord_end\n"
+        "PUSHS LF@$cg_result\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
+
+
+    // subStr(value: String, start: Int, end: Int): String
+    fputs("LABEL $subStr\n"
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg_len\n"
+        "DEFVAR LF@$cg_cond\n"
+        "DEFVAR LF@$cg_index\n"
+        "DEFVAR LF@$cg_char\n"
+        "DEFVAR LF@$cg_result\n"
+
+        "STRLEN LF@$cg_len LF@$cg_arg_0\n"
+
+        // start < 0
+        "LT LF@$cg_cond LF@$cg_arg_1 int@0\n"
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+
+        // end < 0
+        "LT LF@$cg_cond LF@$cg_arg_2 int@0\n"
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+
+        // start > end
+        "GT LF@$cg_cond LF@$cg_arg_1 LF@$cg_arg_2\n"
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+
+        // start >= length
+        "LT LF@$cg_cond LF@$cg_arg_1 LF@$cg_len\n"
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@false\n"
+
+        // end > length
+        "GT LF@$cg_cond LF@$cg_arg_2 LF@$cg_len\n"
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+
+        // Initialize result and index
+        "MOVE LF@$cg_result string@\n"
+        "MOVE LF@$cg_index LF@$cg_arg_1\n"
+
+        "LABEL $cg_subStr_loop\n"
+
+        // Continue while index < end
+        "LT LF@$cg_cond LF@$cg_index LF@$cg_arg_2\n"
+        "JUMPIFEQ $cg_subStr_done LF@$cg_cond bool@false\n"
+
+        // Append character
+        "GETCHAR LF@$cg_char LF@$cg_arg_0 LF@$cg_index\n"
+        "CONCAT LF@$cg_result LF@$cg_result LF@$cg_char\n"
+
+        // Increment index
+        "ADD LF@$cg_index LF@$cg_index int@1\n"
+        "JUMP $cg_subStr_loop\n"
+
+        "LABEL $cg_subStr_done\n"
+        "PUSHS LF@$cg_result\n"
+        "POPFRAME\n"
+        "RETURN\n"
+
+        // Invalid indices
+        "LABEL $cg_subStr_error\n"
+        "EXIT int@40\n", data->out);
+}
+
+/**
  * @brief Generates string letters are in normal form, special characters are converted to ASCII code.
  * 
  * @param out the output file
@@ -51,6 +269,11 @@ static void cg_generate_string(FILE *out, const char *value)
     fputc('\n', out);
 }
 
+static void cg_convert_numbers(GeneratorData *data, TypeKind expected, TypeKind current) {
+    if (expected != TYPE_DOUBLE || current != TYPE_INT) return;
+    fputs("INT2FLOATS\n", data->out);
+}
+
 /**
  * @brief Generates instructions for the given operands, converting them to the same type if necessary.
  * 
@@ -61,15 +284,12 @@ static void cg_generate_string(FILE *out, const char *value)
 static void cg_generate_operands(GeneratorData *data, const AstNode *left, const AstNode *right) {
     TypeKind lt = left->type->kind;
     TypeKind rt = right->type->kind;
-    
-    bool convert_left = lt == TYPE_INT && rt == TYPE_DOUBLE;
-    bool convert_right = lt == TYPE_DOUBLE && rt == TYPE_INT;
 
     cg_generate_instructions(data, left);
-    if (convert_left) fputs("INT2FLOATS\n", data->out);
+    cg_convert_numbers(data, rt, lt);
     
     cg_generate_instructions(data, right);
-    if (convert_right) fputs("INT2FLOATS\n", data->out);
+    cg_convert_numbers(data, lt, rt);
 }
 
 /**
@@ -134,7 +354,7 @@ static bool cg_is_valid_binop(TokenType op, bool strings) {
  */
 static bool cg_is_unit(const AstNode *node)
 {
-    return node->as.func.ret_explicit &&  node->as.func.ret_type != NULL && node->as.func.ret_type->kind == TYPE_UNIT;
+    return node->as.func.ret_type != NULL && node->as.func.ret_type->kind == TYPE_UNIT;
 }
 
 /**
@@ -145,10 +365,12 @@ static bool cg_is_unit(const AstNode *node)
  */
 static void cg_generate_if(GeneratorData *data, const AstNode *node) {
     bool is_expr = node->as.if_stmt.is_expr;
-    AstNode *cond = node->as.if_stmt.cond;
-    AstNode *then_b = node->as.if_stmt.then_b;
     AstNode *else_b = node->as.if_stmt.else_b;
 
+    if(is_expr && else_b == NULL) cg_fail(node, "If expr expects else");
+
+    AstNode *cond = node->as.if_stmt.cond;
+    AstNode *then_b = node->as.if_stmt.then_b;
     int id = data->counter++;
 
     cg_generate_instructions(data, cond);
@@ -158,16 +380,20 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
     fprintf(data->out, "JUMPIFNEQS $cg_else_%d\n", id);
 
     //Generate instruction if its expr, otherwise statement
-    if(is_expr) cg_generate_instructions(data, then_b);
-    else cg_generate_statement(data, then_b);
+    if(is_expr) {
+        cg_generate_instructions(data, then_b);
+        cg_convert_numbers(data, node->type->kind, then_b->type->kind);
+    } else cg_generate_statement(data, then_b);
 
     fprintf(data->out, "JUMP $cg_end_if_%d\n", id);
 
     //ELSE returns a value
     fprintf(data->out, "LABEL $cg_else_%d\n", id);
     if(else_b != NULL) {
-        if(is_expr) cg_generate_instructions(data, else_b);
-        else cg_generate_statement(data, else_b);
+        if(is_expr) {
+            cg_generate_instructions(data, else_b);
+            cg_convert_numbers(data, node->type->kind, else_b->type->kind);
+        } else cg_generate_statement(data, else_b);
     }
 
     fprintf(data->out, "LABEL $cg_end_if_%d\n", id);
@@ -354,6 +580,11 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             break;
         }
 
+        const char *func_name = node->as.call.name;
+
+        if (func_name == NULL && node->as.call.callee != NULL && node->as.call.callee->kind == NODE_VAR) func_name = node->as.call.callee->as.var.name;
+        if (func_name == NULL) cg_fail(node, "Function name not found");
+
         size_t count = node->as.call.args.count;
 
         //Generating args
@@ -370,7 +601,7 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             fprintf(data->out, "POPS TF@$cg_arg_%zu\n", index);
         }
 
-        fprintf(data->out, "CALL $%s\n", node->as.call.name);
+        fprintf(data->out, "CALL $%s\n", func_name);
         break;
     }
     
@@ -423,10 +654,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         fprintf(data->out, "DEFVAR LF@$cg_%s\n", node->as.var_def.name);
 
         cg_generate_instructions(data, init);
-
-        if (node->as.var_def.sym->type->kind == TYPE_DOUBLE && init->type->kind == TYPE_INT) {
-            fputs("INT2FLOATS\n", data->out);
-        }
+        cg_convert_numbers(data, node->as.var_def.sym->type->kind, init->type->kind);
 
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.var_def.name);
         break;
@@ -436,20 +664,19 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         const AstNode *value = node->as.assign.value;
 
         cg_generate_instructions(data, value);
-
-        if (node->as.assign.sym->type->kind == TYPE_DOUBLE &&
-            value->type->kind == TYPE_INT) {
-            fputs("INT2FLOATS\n", data->out);
-        }
+        cg_convert_numbers(data, node->as.assign.sym->type->kind, value->type->kind);
 
         fprintf(data->out, "POPS LF@$cg_%s\n", node->as.assign.name);
         break;
     }
 
-    case NODE_IF:
-        if (node->as.if_stmt.is_expr) cg_fail(node, "Expected non-expression if statement");
-        cg_generate_if(data, node);
+    case NODE_IF: {
+        if (node->as.if_stmt.is_expr) {
+            cg_generate_instructions(data, node);
+            fputs("POPS GF@$cg_discard\n", data->out);
+        } else  cg_generate_if(data, node);
         break;
+    }
 
     case NODE_WHILE: {
         AstNode *cond = node->as.while_stmt.cond;
@@ -481,9 +708,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
             if (cg_is_unit(func)) {
                 fputs("POPS GF@$cg_discard\n", data->out);
                 fputs("PUSHS nil@nil\n", data->out);
-            } else if(func->as.func.ret_type->kind == TYPE_DOUBLE && value->type->kind == TYPE_INT) {
-                fputs("INT2FLOATS\n", data->out);
-            }
+            } else cg_convert_numbers(data, func->as.func.ret_type->kind, value->type->kind);
         }
 
         fputs("POPFRAME\n", data->out);
@@ -533,7 +758,7 @@ static void cg_generate_function(GeneratorData *data, const AstNode *node)
         fputs("PUSHS nil@nil\n", data->out);
     } else {
         cg_generate_instructions(data, body);
-        if(node->as.func.ret_type->kind == TYPE_DOUBLE && body->type->kind == TYPE_INT) fputs("INT2FLOATS\n", data->out);
+        cg_convert_numbers(data, node->as.func.ret_type->kind, body->type->kind);
     }
 
     fputs("POPFRAME\n", data->out);
@@ -572,6 +797,8 @@ void cg_generate(AstNode *node, FILE *out)
     {
         cg_generate_function(&data, node->as.program.items[i]);
     }
+
+    cg_generate_built_in_functions(&data);
 
     fputs("LABEL $cg_main\n", out);
     fputs("CREATEFRAME\n", out);
