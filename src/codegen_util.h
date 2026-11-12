@@ -98,12 +98,14 @@ const char *cg_get_call_name(const AstNode *node);
  */
 const Type *cg_call_signature(const AstNode *node);
 
+void cg_generate_member(GeneratorData *data, const AstNode *node);
+
 /**
  * @brief Generates built-in functions.
  * 
  * @param data the generator data
  * 
- * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr based on the IFJcode26 specifications."
+ * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr, floor based on the IFJcode26 specifications."
  */
 void cg_generate_built_in_functions(GeneratorData *data);
 

@@ -109,6 +109,56 @@ const Type *cg_call_signature(const AstNode *node)
     return NULL;
 }
 
+/**
+ * @brief Calls built-in function with given label.
+ * 
+ * @param data the generator data
+ * @param label the function name
+ */
+static void cg_call_function(GeneratorData *data, const char *label)
+{
+    fputs("CREATEFRAME\n", data->out);
+    fputs("DEFVAR TF@$cg_arg_0\n", data->out);
+    fputs("POPS TF@$cg_arg_0\n", data->out);
+
+    fprintf(data->out, "CALL %s\n", label);
+}
+
+/**
+ * @brief Generates instructions for VALMEM expansion.
+ *
+ * Supported members:
+ * - toString: Any -> String
+ * - toInt: Double -> Int
+ * - floor: Double -> Double
+ * - length: String -> Int
+ *
+ * @param data the generator data
+ * @param node the AST node
+ */
+void cg_generate_member(GeneratorData *data, const AstNode *node)
+{
+    if (node == NULL || node->kind != NODE_MEMBER) cg_fail(node, "NODE_MEMBER is required");
+
+    const AstNode *target = node->as.member.target;
+    const char *name = node->as.member.member_name;
+
+    if (target == NULL || target->type == NULL || name == NULL) cg_fail(node, "Invalid member expression");
+    if (node->as.member.is_call || node->as.member.args.count != 0) cg_fail(node, "VALMEM does not support member arguments");
+
+    TypeKind type = target->type->kind;
+    const char *label = NULL;
+
+    if (strcmp(name, "toString") == 0) label = "$toStr";
+    else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE) label = "$toInt";
+    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE) label = "$cg$floor";
+    else if (strcmp(name, "length") == 0 && type == TYPE_STRING) label = "$strLength";
+    else cg_fail(node, "Unsupported member or member type");
+    
+    cg_generate_instructions(data, target);
+    cg_call_function(data, label);
+}
+
 void cg_generate_built_in_functions(GeneratorData *data)
 {
     // readLine(): String
@@ -319,4 +369,52 @@ void cg_generate_built_in_functions(GeneratorData *data)
         // Invalid indices
         "LABEL $cg_subStr_error\n"
         "EXIT int@40\n", data->out);
+
+
+    // Internal VALMEM helper: floor(value: Double): Double
+    fputs("LABEL $cg$floor\n"
+        "PUSHFRAME\n"
+
+        "DEFVAR LF@$cg_floor_result\n"
+        "DEFVAR LF@$cg_floor_cond\n"
+
+        // Preserve NaN if it occurs
+        "EQ LF@$cg_floor_cond LF@$cg_arg_0 LF@$cg_arg_0\n"
+        "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@false\n"
+
+        // Preserve positive and negative zero
+        "EQ LF@$cg_floor_cond LF@$cg_arg_0 float@0x0p+0\n"
+        "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
+
+        // A Double with magnitude above 2^52 already has
+        // no fractional part. Avoid integer conversion.
+        "GT LF@$cg_floor_cond LF@$cg_arg_0 float@0x1p+52\n"
+        "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
+
+        "LT LF@$cg_floor_cond LF@$cg_arg_0 float@-0x1p+52\n"
+        "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
+
+        // Truncate the fractional part and convert back to Double
+        "PUSHS LF@$cg_arg_0\n"
+        "FLOAT2INTS\n"
+        "INT2FLOATS\n"
+        "POPS LF@$cg_floor_result\n"
+
+        // For negative fractional values, truncation is too high
+        "LT LF@$cg_floor_cond LF@$cg_arg_0 LF@$cg_floor_result\n"
+        "JUMPIFEQ $cg$floor_done LF@$cg_floor_cond bool@false\n"
+
+        // Correct the result by subtracting 1.0
+        "SUB LF@$cg_floor_result LF@$cg_floor_result float@0x1p+0\n"
+
+        "LABEL $cg$floor_done\n"
+        "PUSHS LF@$cg_floor_result\n"
+        "POPFRAME\n"
+        "RETURN\n"
+
+        // Return the original value when already integral
+        "LABEL $cg$floor_original\n"
+        "PUSHS LF@$cg_arg_0\n"
+        "POPFRAME\n"
+        "RETURN\n", data->out);
 }
