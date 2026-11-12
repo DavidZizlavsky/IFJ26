@@ -1,0 +1,110 @@
+/**
+ * Project: IFJ26
+ *
+ * @file codegen_util.h
+ * @brief Helper functions for codegen.c
+ *
+ * @author Michal Hlúch
+ */
+
+#ifndef CODEGEN_UTIL_H
+#define CODEGEN_UTIL_H
+
+#include <stdbool.h>
+#include <stdio.h>
+
+#include "codegen.h"
+#include "ast.h"
+
+/**
+ * @brief Terminates the program.
+ * 
+ * @param node the AST node
+ * @param message the error message
+ */
+void cg_fail(const AstNode *node, const char *message);
+
+/**
+ * @brief Checks whether the node is a print function.
+ * 
+ * @param node the AST node
+ */
+bool cg_is_print(const AstNode *node);
+
+
+/**
+ * @brief Checks whether the given type is a number (int or double)..
+ * 
+ * @param kind the type kind
+ */
+bool cg_is_number(TypeKind kind);
+
+/**
+ * @brief Checks if the binop operation is valid for given operation.
+ * 
+ * @param op the operation
+ * @param strings true if its string operations, otherwise false
+ */
+bool cg_is_valid_binop(TokenType op, bool strings);
+
+/**
+ * @brief Checks whether the type of the node is unit.
+ * 
+ * @param node the AST node
+ */
+bool cg_is_unit(const AstNode *node);
+
+/**
+ * @brief Generates string letters are in normal form, special characters are converted to ASCII code.
+ * 
+ * @param out the output file
+ * @param value the input
+ */
+void cg_generate_string(FILE *out, const char *value);
+
+/**
+ * @brief Converts numbers to correct type.
+ * 
+ * @param data the generator data
+ * @param expected the expected kind
+ * @param current the current kind
+ */
+void cg_convert_numbers(GeneratorData *data, TypeKind expected, TypeKind current);
+
+/**
+ * @brief Returns the IFJcode26 instruction for the given operator.
+ * Also allows to negate whether the result should be negated (for <=, >=, !=).
+ * 
+ * @param op the operation
+ * @param ints whether the numbers are both Int, otherwise false
+ * @param negate whether the result should be negated, otherwise false
+ */
+const char *cg_get_instruction(TokenType op, bool ints, bool *negate);
+
+
+/**
+ * @brief Returns the name of the function.
+ * 
+ * @param node the AST node
+ */
+const char *cg_get_call_name(const AstNode *node);
+
+/**
+ * @brief Returns the signature of the call function
+ * 
+ * @param node the AST node
+ * 
+ * @returns the Type of call func, if not found then NULL
+ */
+const Type *cg_call_signature(const AstNode *node);
+
+/**
+ * @brief Generates built-in functions.
+ * 
+ * @param data the generator data
+ * 
+ * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr based on the IFJcode26 specifications."
+ */
+void cg_generate_built_in_functions(GeneratorData *data);
+
+#endif

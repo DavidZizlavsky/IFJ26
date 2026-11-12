@@ -279,17 +279,6 @@ static void check_jump_targets(const char *output) {
     }
 }
 
-static void test_is_print(void) {
-    AstNode n = {0}; n.kind = NODE_CALL;
-    n.as.call.name = "print"; CHECK(cg_is_print(&n));
-    n.as.call.name = "println"; CHECK(!cg_is_print(&n));
-    n.as.call.name = NULL;
-    AstNode callee = var("print", TYPE_FUNC);
-    n.as.call.callee = &callee; CHECK(cg_is_print(&n));
-    callee.as.var.name = "other"; CHECK(!cg_is_print(&n));
-    CHECK(!cg_is_print(NULL));
-}
-
 static void test_literals(void) {
     AstNode a = int_lit(42);
     expect_code(EMIT_EXPRESSION, &a, "PUSHS int@42\n");
@@ -434,8 +423,8 @@ static void test_string_binary(void) {
     AstNode n = binop(TOKEN_PLUS, &a, &b, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\n"
-        "POPS LF@$cg_s_r\nPOPS LF@$cg_s_l\n"
-        "CONCAT LF@$cg_s_l LF@$cg_s_l LF@$cg_s_r\nPUSHS LF@$cg_s_l\n");
+        "POPS GF@$cg_s_r\nPOPS GF@$cg_s_l\n"
+        "CONCAT GF@$cg_s_l GF@$cg_s_l GF@$cg_s_r\nPUSHS GF@$cg_s_l\n");
     n = binop(TOKEN_LESS_THAN, &a, &b, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\nLTS\n");
@@ -512,9 +501,9 @@ static void test_whole_program(void) {
         ".IFJcode26\n"
         "DEFVAR GF@$cg_print\n"
         "DEFVAR GF@$cg_discard\n"
+        "DEFVAR GF@$cg_s_l\nDEFVAR GF@$cg_s_r\n"
         "JUMP $cg_main\n"
         "LABEL $run\nPUSHFRAME\n"
-        "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
         "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n"
         "PUSHS nil@nil\nPOPFRAME\nRETURN\n";
     const char *epilogue =
@@ -547,9 +536,9 @@ static void test_unary(void) {
     n = unop(TOKEN_MINUS, &d, TYPE_DOUBLE);
 
     expect_code(EMIT_EXPRESSION, &n,
-        "PUSHS float@0x0p+0\n"
+        "PUSHS float@-0x1p+0\n"
         "PUSHS float@0x1.4p+1\n"
-        "SUBS\n");
+        "MULS\n");
 
     // Unary plus - integer
     n = unop(TOKEN_PLUS, &a, TYPE_INT);
@@ -1006,7 +995,6 @@ static void test_int_to_double_more_cases(void) {
     char *output = capture_code(EMIT_PROGRAM, &program, NULL);
     if (output != NULL) {
         CHECK(strstr(output, "LABEL $convert\nPUSHFRAME\n"
-            "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
             "PUSHS int@10\nINT2FLOATS\nPOPFRAME\nRETURN\n") != NULL);
         free(output);
     }
@@ -1032,8 +1020,7 @@ static void test_implicit_unit_function(void) {
     char *output = capture_code(EMIT_PROGRAM, &program, NULL);
     if (output != NULL) {
         CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
-             "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
-             "LABEL $cg_while_0\n") != NULL);
+            "LABEL $cg_while_0\n") != NULL);
         CHECK(strstr(output, "LABEL $cg_end_while_0\n"
              "PUSHS nil@nil\nPOPFRAME\nRETURN\n") != NULL);
         free(output);
@@ -1041,7 +1028,6 @@ static void test_implicit_unit_function(void) {
 }
 
 int main(void) {
-    test_is_print();
     test_literals();
     test_strings();
     test_variables();

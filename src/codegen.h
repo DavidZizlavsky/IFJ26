@@ -21,22 +21,6 @@ typedef struct {
     const AstNode *current_func; //Current function that is being generated
 } GeneratorData;
 
-
-/**
- * @brief Terminates the program with given error message of the node.
- * 
- * @param node the AST node
- * @param message the error message 
- */
-void cg_fail(const AstNode *node, const char *message);
-
-/**
- * @brief Determines whether the AST node calls the print function.
- * 
- * @param node the AST node
- */
-bool cg_is_print(const AstNode *node);
-
 /**
  * @brief Generates instructions of node and saves the result on stack.
  * 
