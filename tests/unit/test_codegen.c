@@ -1,5 +1,6 @@
 /**
  * Project: IFJ26
+ * 
  * @file test_codegen.c
  * @brief Independent unit tests for the current IFJcode26 generator.
  *
@@ -113,30 +114,169 @@ static bool matching_output(const char *actual, const char *expected) {
 
 typedef enum { EMIT_EXPRESSION, EMIT_STATEMENT, EMIT_PROGRAM } EmitMode;
 
-static void expect_code(EmitMode mode, AstNode *node, const char *expected) {
+/* Captures the real generator output. The node is a semantically typed AST. */
+static char *capture_code(EmitMode mode, AstNode *node,
+                          const AstNode *current_func) {
     FILE *file = tmpfile();
     CHECK(file != NULL);
-    if (file == NULL) return;
-    GeneratorData data = { .out = file, .counter = 0 };
+    if (file == NULL) return NULL;
+    GeneratorData data = { .out = file, .counter = 0, .current_func = current_func };
     if (mode == EMIT_EXPRESSION) cg_generate_instructions(&data, node);
     else if (mode == EMIT_STATEMENT) cg_generate_statement(&data, node);
     else cg_generate(node, file);
     CHECK(fflush(file) == 0);
     long length = ftell(file);
     CHECK(length >= 0);
-    if (length < 0) { fclose(file); return; }
+    if (length < 0) { fclose(file); return NULL; }
     rewind(file);
     char *actual = malloc((size_t)length + 1);
     CHECK(actual != NULL);
-    if (actual == NULL) { fclose(file); return; }
+    if (actual == NULL) { fclose(file); return NULL; }
     size_t bytes = fread(actual, 1, (size_t)length, file);
     actual[bytes] = '\0';
     CHECK(bytes == (size_t)length);
+    fclose(file);
+    return actual;
+}
+
+static void expect_code_for_function(EmitMode mode, AstNode *node,
+                                     const AstNode *current_func,
+                                     const char *expected) {
+    char *actual = capture_code(mode, node, current_func);
+    if (actual == NULL) return;
     bool ok = matching_output(actual, expected);
     if (!ok) fprintf(stderr, "\nExpected:\n%s\nActual:\n%s\n", expected, actual);
     CHECK(ok);
     free(actual);
-    fclose(file);
+}
+
+static void expect_code(EmitMode mode, AstNode *node, const char *expected) {
+    expect_code_for_function(mode, node, NULL, expected);
+}
+
+static AstNode builtin_call(char *name, AstNode **args, size_t count,
+                            TypeKind return_type) {
+    AstNode call = {0};
+    call.kind = NODE_CALL;
+    call.type = type_basic(return_type);
+    call.as.call.name = name;
+    call.as.call.args.items = args;
+    call.as.call.args.count = count;
+    return call;
+}
+
+/* A minimal valid program lets us test generated built-ins as real output. */
+static char *capture_minimal_program(void) {
+    AstNode body = {0};
+    body.kind = NODE_BLOCK;
+    body.type = type_basic(TYPE_UNIT);
+    AstNode function = {0};
+    function.kind = NODE_FUNC_DEF;
+    function.as.func.name = "run";
+    function.as.func.is_main = true;
+    function.as.func.ret_explicit = true;
+    function.as.func.ret_type = type_basic(TYPE_UNIT);
+    function.as.func.body = &body;
+    AstNode *functions[] = { &function };
+    AstNode program = {0};
+    program.kind = NODE_PROGRAM;
+    program.as.program.items = functions;
+    program.as.program.count = 1;
+    return capture_code(EMIT_PROGRAM, &program, NULL);
+}
+
+/* Requires a fragment to lie INSIDE the given generated built-in, not elsewhere. */
+static void check_builtin_body(const char *whole,
+                               const char *function_name,
+                               const char *next_function_name,
+                               const char *fragment) {
+    char begin_label[96], end_label[96];
+    snprintf(begin_label, sizeof(begin_label), "LABEL $%s\n", function_name);
+    snprintf(end_label, sizeof(end_label), "LABEL $%s\n", next_function_name);
+    const char *begin = strstr(whole, begin_label);
+    const char *end = strstr(whole, end_label);
+    CHECK(begin != NULL);
+    CHECK(end != NULL);
+    if (begin == NULL || end == NULL) return;
+    CHECK(begin < end);
+    if (begin >= end) return;
+    const char *found = strstr(begin, fragment);
+    CHECK(found != NULL && found < end);
+}
+
+static size_t count_occurrences(const char *haystack, const char *needle) {
+    size_t count = 0, len = strlen(needle);
+    const char *p = haystack;
+    while ((p = strstr(p, needle)) != NULL) {
+        ++count;
+        p += len;
+    }
+    return count;
+}
+
+/* Detect duplicate LABEL declarations even among helper/internal labels. */
+static void check_unique_labels(const char *output) {
+    const char *p = output;
+    while ((p = strstr(p, "LABEL ")) != NULL) {
+        if (p != output && p[-1] != '\n') { p += 6; continue; }
+        const char *end = strchr(p, '\n');
+        CHECK(end != NULL);
+        if (end == NULL) return;
+        size_t len = (size_t)(end - p);
+        const char *q = end + 1;
+        while ((q = strstr(q, "LABEL ")) != NULL) {
+            if (q[-1] == '\n') {
+                const char *q_end = strchr(q, '\n');
+                if (q_end != NULL && (size_t)(q_end - q) == len &&
+                    strncmp(q, p, len) == 0) {
+                    fprintf(stderr, "Duplicate label: %.*s\n", (int)len, p);
+                    CHECK(false);
+                }
+            }
+            q += 6;
+        }
+        p = end + 1;
+    }
+}
+
+/* All literal jump/call destinations in a generated program must exist. */
+static bool label_exists(const char *output, const char *name, size_t length) {
+    const char *line = output;
+    while (*line != '\0') {
+        const char *end = strchr(line, '\n');
+        if (end == NULL) break;
+        if ((size_t)(end - line) == length + 6 &&
+            strncmp(line, "LABEL ", 6) == 0 &&
+            strncmp(line + 6, name, length) == 0) return true;
+        line = end + 1;
+    }
+    return false;
+}
+
+static void check_jump_targets(const char *output) {
+    const char *line = output;
+    while (*line != '\0') {
+        const char *end = strchr(line, '\n');
+        if (end == NULL) break;
+        const char *name = NULL;
+        if (strncmp(line, "JUMP ", 5) == 0) name = line + 5;
+        else if (strncmp(line, "JUMPIFEQ ", 9) == 0) name = line + 9;
+        else if (strncmp(line, "JUMPIFNEQ ", 10) == 0) name = line + 10;
+        else if (strncmp(line, "JUMPIFEQS ", 10) == 0) name = line + 10;
+        else if (strncmp(line, "JUMPIFNEQS ", 11) == 0) name = line + 11;
+        else if (strncmp(line, "CALL ", 5) == 0) name = line + 5;
+        if (name != NULL && name < end && *name == '$') {
+            const char *name_end = name;
+            while (name_end < end && *name_end != ' ') ++name_end;
+            bool found = label_exists(output, name, (size_t)(name_end - name));
+            if (!found) {
+                fprintf(stderr, "Undefined jump/call label: %.*s\n",
+                    (int)(name_end - name), name);
+            }
+            CHECK(found);
+        }
+        line = end + 1;
+    }
 }
 
 static void test_is_print(void) {
@@ -365,7 +505,10 @@ static void test_whole_program(void) {
     AstNode *functions[] = { &function };
     AstNode program = {0}; program.kind = NODE_PROGRAM;
     program.as.program.items = functions; program.as.program.count = 1;
-    expect_code(EMIT_PROGRAM, &program,
+    char *actual = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (actual == NULL) return;
+
+    const char *prefix =
         ".IFJcode26\n"
         "DEFVAR GF@$cg_print\n"
         "DEFVAR GF@$cg_discard\n"
@@ -373,9 +516,20 @@ static void test_whole_program(void) {
         "LABEL $run\nPUSHFRAME\n"
         "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
         "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n"
-        "PUSHS nil@nil\n"
-        "POPFRAME\nRETURN\n"
-        "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n");
+        "PUSHS nil@nil\nPOPFRAME\nRETURN\n";
+    const char *epilogue =
+        "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n";
+    CHECK(strncmp(actual, prefix, strlen(prefix)) == 0);
+    CHECK(strlen(actual) >= strlen(epilogue));
+    if (strlen(actual) >= strlen(epilogue)) {
+        CHECK(strcmp(actual + strlen(actual) - strlen(epilogue), epilogue) == 0);
+    }
+    /* The built-ins must be generated between user functions and entrypoint. */
+    CHECK(strstr(actual, "LABEL $readLine\n") != NULL);
+    CHECK(strstr(actual, "LABEL $subStr\n") != NULL);
+    check_unique_labels(actual);
+    check_jump_targets(actual);
+    free(actual);
 }
 
 static void test_unary(void) {
@@ -639,6 +793,253 @@ static void test_while(void) {
         "LABEL $cg_end_while_0\n");
 }
 
+
+/* 10 core built-ins + readBoolean extension: ensure each is emitted correctly. */
+static void test_builtin_function_definitions(void) {
+    char *output = capture_minimal_program();
+    if (output == NULL) return;
+    const char *names[] = {
+        "readLine", "readInt", "readDouble", "readBoolean", "toInt",
+        "strLength", "toStr", "chr", "ord", "subStr"
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        char declaration[96];
+        snprintf(declaration, sizeof(declaration), "LABEL $%s\n", names[i]);
+        CHECK(count_occurrences(output, declaration) == 1);
+    }
+    check_unique_labels(output);
+    check_jump_targets(output);
+
+    check_builtin_body(output, "readLine", "readInt",
+        "READ LF@$cg_input string\n");
+    check_builtin_body(output, "readLine", "readInt",
+        "JUMPIFNEQ $cg_readLine_ok LF@$cg_input nil@nil\n"
+        "MOVE LF@$cg_input string@\n");
+    check_builtin_body(output, "readInt", "readDouble",
+        "READ LF@$cg_input int\n");
+    check_builtin_body(output, "readInt", "readDouble",
+        "MOVE LF@$cg_input int@0\n");
+    check_builtin_body(output, "readDouble", "readBoolean",
+        "READ LF@$cg_input float\n");
+    check_builtin_body(output, "readDouble", "readBoolean",
+        "MOVE LF@$cg_input float@0x0p+0\n");
+    check_builtin_body(output, "readBoolean", "toInt",
+        "READ LF@$cg_input bool\n");
+    check_builtin_body(output, "readBoolean", "toInt",
+        "MOVE LF@$cg_input bool@false\n");
+    check_builtin_body(output, "toInt", "strLength",
+        "PUSHS LF@$cg_arg_0\nFLOAT2INTS\n");
+    check_builtin_body(output, "strLength", "toStr",
+        "STRLEN LF@$cg_result LF@$cg_arg_0\n"
+        "PUSHS LF@$cg_result\n");
+    check_builtin_body(output, "toStr", "chr",
+        "TYPE LF@$cg_type LF@$cg_arg_0\n");
+    check_builtin_body(output, "toStr", "chr",
+        "INT2STR LF@$cg_result LF@$cg_arg_0\n");
+    check_builtin_body(output, "toStr", "chr",
+        "FLOAT2STR LF@$cg_result LF@$cg_arg_0\n");
+    check_builtin_body(output, "toStr", "chr",
+        "MOVE LF@$cg_result LF@$cg_arg_0\n");
+    check_builtin_body(output, "toStr", "chr",
+        "MOVE LF@$cg_result string@true\n");
+    check_builtin_body(output, "toStr", "chr",
+        "MOVE LF@$cg_result string@false\n");
+    check_builtin_body(output, "toStr", "chr",
+        "MOVE LF@$cg_result string@()\n");
+    check_builtin_body(output, "chr", "ord",
+        "PUSHS LF@$cg_arg_0\nINT2CHARS\n");
+    check_builtin_body(output, "ord", "subStr",
+        "STRLEN LF@$cg_len LF@$cg_arg_0\n");
+    check_builtin_body(output, "ord", "subStr",
+        "LT LF@$cg_cond LF@$cg_arg_1 int@0\n");
+    check_builtin_body(output, "ord", "subStr",
+        "STRI2INT LF@$cg_result LF@$cg_arg_0 LF@$cg_arg_1\n");
+    check_builtin_body(output, "ord", "subStr",
+        "MOVE LF@$cg_result int@-1\n");
+    check_builtin_body(output, "subStr", "cg_main",
+        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n");
+    check_builtin_body(output, "subStr", "cg_main",
+        "GETCHAR LF@$cg_char LF@$cg_arg_0 LF@$cg_index\n"
+        "CONCAT LF@$cg_result LF@$cg_result LF@$cg_char\n");
+    check_builtin_body(output, "subStr", "cg_main",
+        "ADD LF@$cg_index LF@$cg_index int@1\n"
+        "JUMP $cg_subStr_loop\n");
+    check_builtin_body(output, "subStr", "cg_main",
+        "LABEL $cg_subStr_error\nEXIT int@40\n");
+    free(output);
+}
+
+/* Test the actual NODE_CALL calling convention (argument order and stack result). */
+static void test_builtin_calls(void) {
+    const char *zero_args[] = { "readLine", "readInt", "readDouble", "readBoolean" };
+    for (size_t i = 0; i < sizeof(zero_args) / sizeof(zero_args[0]); ++i) {
+        AstNode call = builtin_call((char *)zero_args[i], NULL, 0, TYPE_INT);
+        char expected[96];
+        snprintf(expected, sizeof(expected), "CREATEFRAME\nCALL $%s\n", zero_args[i]);
+        expect_code(EMIT_EXPRESSION, &call, expected);
+    }
+
+    AstNode decimal = double_lit(3.5);
+    AstNode *one_arg[] = { &decimal };
+    AstNode to_int = builtin_call("toInt", one_arg, 1, TYPE_INT);
+    expect_code(EMIT_EXPRESSION, &to_int,
+        "PUSHS float@0x1.cp+1\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toInt\n");
+
+    AstNode string = string_lit("ABC");
+    one_arg[0] = &string;
+    AstNode length = builtin_call("strLength", one_arg, 1, TYPE_INT);
+    expect_code(EMIT_EXPRESSION, &length,
+        "PUSHS string@ABC\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $strLength\n");
+
+    AstNode unit = unit_lit();
+    one_arg[0] = &unit;
+    AstNode to_str = builtin_call("toStr", one_arg, 1, TYPE_STRING);
+    expect_code(EMIT_EXPRESSION, &to_str,
+        "PUSHS nil@nil\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toStr\n");
+
+    AstNode ascii = int_lit(65);
+    one_arg[0] = &ascii;
+    AstNode chr = builtin_call("chr", one_arg, 1, TYPE_STRING);
+    expect_code(EMIT_EXPRESSION, &chr,
+        "PUSHS int@65\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $chr\n");
+
+    AstNode index = int_lit(1);
+    AstNode *two_args[] = { &string, &index };
+    AstNode ord = builtin_call("ord", two_args, 2, TYPE_INT);
+    expect_code(EMIT_EXPRESSION, &ord,
+        "PUSHS string@ABC\nPUSHS int@1\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_1\nPOPS TF@$cg_arg_1\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $ord\n");
+
+    AstNode ending = int_lit(3);
+    AstNode *three_args[] = { &string, &index, &ending };
+    AstNode sub_str = builtin_call("subStr", three_args, 3, TYPE_STRING);
+    expect_code(EMIT_EXPRESSION, &sub_str,
+        "PUSHS string@ABC\nPUSHS int@1\nPUSHS int@3\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_2\nPOPS TF@$cg_arg_2\n"
+        "DEFVAR TF@$cg_arg_1\nPOPS TF@$cg_arg_1\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $subStr\n");
+
+    /* Nested calls, including result remaining on stack for another call. */
+    AstNode inner = builtin_call("readInt", NULL, 0, TYPE_INT);
+    AstNode *outer_args[] = { &inner };
+    AstNode outer = builtin_call("toStr", outer_args, 1, TYPE_STRING);
+    expect_code(EMIT_EXPRESSION, &outer,
+        "CREATEFRAME\nCALL $readInt\nCREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toStr\n");
+
+    /* Parser may store the function name in the callee NODE_VAR instead. */
+    AstNode callee = var("readInt", TYPE_FUNC);
+    AstNode read_from_callee = builtin_call(NULL, NULL, 0, TYPE_INT);
+    read_from_callee.as.call.callee = &callee;
+    expect_code(EMIT_EXPRESSION, &read_from_callee,
+        "CREATEFRAME\nCALL $readInt\n");
+}
+
+/* Regression tests: a Float/Double target must receive INT2FLOATS exactly once. */
+static void test_int_to_double_more_cases(void) {
+    SymData symbol = {0};
+    symbol.type = type_basic(TYPE_DOUBLE);
+    AstNode decimal = double_lit(2.5);
+    AstNode def = {0};
+    def.kind = NODE_VAR_DEF;
+    def.as.var_def.name = "d";
+    def.as.var_def.sym = &symbol;
+    def.as.var_def.init = &decimal;
+    expect_code(EMIT_STATEMENT, &def,
+        "DEFVAR LF@$cg_d\nPUSHS float@0x1.4p+1\nPOPS LF@$cg_d\n");
+
+    AstNode assign = {0};
+    assign.kind = NODE_ASSIGN;
+    assign.as.assign.name = "d";
+    assign.as.assign.sym = &symbol;
+    assign.as.assign.value = &decimal;
+    expect_code(EMIT_STATEMENT, &assign,
+        "PUSHS float@0x1.4p+1\nPOPS LF@$cg_d\n");
+
+    AstNode condition = bool_lit(true);
+    AstNode integer = int_lit(10);
+    AstNode expression = if_stmt(&condition, &integer, &decimal);
+    expression.as.if_stmt.is_expr = true;
+    expression.type = type_basic(TYPE_DOUBLE);
+    expect_code(EMIT_EXPRESSION, &expression,
+        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg_else_0\n"
+        "PUSHS int@10\nINT2FLOATS\nJUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\nPUSHS float@0x1.4p+1\nLABEL $cg_end_if_0\n");
+
+    expression.as.if_stmt.then_b = &decimal;
+    expression.as.if_stmt.else_b = &integer;
+    expect_code(EMIT_EXPRESSION, &expression,
+        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg_else_0\n"
+        "PUSHS float@0x1.4p+1\nJUMP $cg_end_if_0\n"
+        "LABEL $cg_else_0\nPUSHS int@10\nINT2FLOATS\nLABEL $cg_end_if_0\n");
+
+    AstNode function = {0};
+    function.kind = NODE_FUNC_DEF;
+    function.as.func.name = "convert";
+    function.as.func.ret_type = type_basic(TYPE_DOUBLE);
+    function.as.func.ret_explicit = true;
+    AstNode ret = {0};
+    ret.kind = NODE_RETURN;
+    ret.as.ret.value = &integer;
+    expect_code_for_function(EMIT_STATEMENT, &ret, &function,
+        "PUSHS int@10\nINT2FLOATS\nPOPFRAME\nRETURN\n");
+
+    AstNode unit_func = function;
+    unit_func.as.func.ret_type = type_basic(TYPE_UNIT);
+    expect_code_for_function(EMIT_STATEMENT, &ret, &unit_func,
+        "PUSHS int@10\nPOPS GF@$cg_discard\n"
+        "PUSHS nil@nil\nPOPFRAME\nRETURN\n");
+
+    /* Implicit return: function body is an Int, declared return is Double. */
+    function.as.func.body = &integer;
+    function.as.func.is_main = true;
+    AstNode *funcs[] = { &function };
+    AstNode program = {0};
+    program.kind = NODE_PROGRAM;
+    program.as.program.items = funcs;
+    program.as.program.count = 1;
+    char *output = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (output != NULL) {
+        CHECK(strstr(output, "LABEL $convert\nPUSHFRAME\n"
+            "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
+            "PUSHS int@10\nINT2FLOATS\nPOPFRAME\nRETURN\n") != NULL);
+        free(output);
+    }
+}
+
+/* Inferred Unit return types should work as well as explicit Unit annotations. */
+static void test_implicit_unit_function(void) {
+    AstNode cond = bool_lit(false);
+    AstNode body = {0}; body.kind = NODE_BLOCK;
+    AstNode loop = while_stmt(&cond, &body);
+    AstNode function = {0};
+    function.kind = NODE_FUNC_DEF;
+    function.as.func.name = "run";
+    function.as.func.is_main = true;
+    function.as.func.ret_explicit = false;
+    function.as.func.ret_type = type_basic(TYPE_UNIT);
+    function.as.func.body = &loop;
+    AstNode *funcs[] = { &function };
+    AstNode program = {0};
+    program.kind = NODE_PROGRAM;
+    program.as.program.items = funcs;
+    program.as.program.count = 1;
+    char *output = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (output != NULL) {
+        CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
+             "DEFVAR LF@$cg_s_l\nDEFVAR LF@$cg_s_r\n"
+             "LABEL $cg_while_0\n") != NULL);
+        CHECK(strstr(output, "LABEL $cg_end_while_0\n"
+             "PUSHS nil@nil\nPOPFRAME\nRETURN\n") != NULL);
+        free(output);
+    }
+}
+
 int main(void) {
     test_is_print();
     test_literals();
@@ -656,5 +1057,9 @@ int main(void) {
     test_unary();
     test_if();
     test_while();
+    test_builtin_function_definitions();
+    test_builtin_calls();
+    test_int_to_double_more_cases();
+    test_implicit_unit_function();
     return TEST_RESULT();
 }
