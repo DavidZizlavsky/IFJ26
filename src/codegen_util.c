@@ -50,10 +50,8 @@ void cg_generate_string(FILE *out, const char *value)
     for (size_t i = 0; value[i] != '\0'; i++) // loop until end of the string
     {
         unsigned char c = (unsigned char)value[i];
-        if (c <= 32 || c >= 127 || c == '#' || c == '\\')
-            fprintf(out, "\\%03u", (unsigned)c); // For those char we need to use ASCII code
-        else
-            fputc(c, out);
+        if (c <= 32 || c >= 127 || c == '#' || c == '\\') fprintf(out, "\\%03u", (unsigned)c); // For those char we need to use ASCII code
+        else fputc(c, out);
     }
 
     fputc('\n', out);
@@ -61,8 +59,7 @@ void cg_generate_string(FILE *out, const char *value)
 
 void cg_convert_numbers(GeneratorData *data, TypeKind expected, TypeKind current)
 {
-    if (expected != TYPE_DOUBLE || current != TYPE_INT)
-        return;
+    if (expected != TYPE_DOUBLE || current != TYPE_INT) return;
     fputs("INT2FLOATS\n", data->out);
 }
 
@@ -100,12 +97,10 @@ const char *cg_get_instruction(TokenType op, bool ints, bool *negate)
 
 const char *cg_get_call_name(const AstNode *node)
 {
-    if (node->as.call.name != NULL)
-        return node->as.call.name;
+    if (node->as.call.name != NULL) return node->as.call.name;
 
     const AstNode *callee = node->as.call.callee;
-    if (callee != NULL && callee->kind == NODE_VAR)
-        return callee->as.var.name;
+    if (callee != NULL && callee->kind == NODE_VAR) return callee->as.var.name;
 
     cg_fail(node, "Function name not found");
     return NULL;
@@ -115,16 +110,13 @@ const Type *cg_call_signature(const AstNode *node)
 {
     const AstNode *callee = node->as.call.callee;
 
-    if (callee == NULL)
-        return NULL;
-    if (callee->type != NULL && callee->type->kind == TYPE_FUNC)
-        return callee->type;
+    if (callee == NULL) return NULL;
+    if (callee->type != NULL && callee->type->kind == TYPE_FUNC) return callee->type;
 
     if (callee->kind == NODE_VAR && callee->as.var.sym != NULL)
     {
         const Type *type = callee->as.var.sym->type;
-        if (type != NULL && type->kind == TYPE_FUNC)
-            return type;
+        if (type != NULL && type->kind == TYPE_FUNC) return type;
     }
 
     return NULL;
@@ -139,38 +131,27 @@ const Type *cg_call_signature(const AstNode *node)
 static void cg_call_function(GeneratorData *data, const char *label)
 {
     fputs("CREATEFRAME\n", data->out);
-    fputs("DEFVAR TF@$cg_arg_0\n", data->out);
-    fputs("POPS TF@$cg_arg_0\n", data->out);
-
     fprintf(data->out, "CALL %s\n", label);
 }
 
 void cg_generate_member(GeneratorData *data, const AstNode *node)
 {
-    if (node == NULL || node->kind != NODE_MEMBER)
-        cg_fail(node, "NODE_MEMBER is required");
+    if (node == NULL || node->kind != NODE_MEMBER) cg_fail(node, "NODE_MEMBER is required");
 
     const AstNode *target = node->as.member.target;
     const char *name = node->as.member.member_name;
 
-    if (target == NULL || target->type == NULL || name == NULL)
-        cg_fail(node, "Invalid member expression");
-    if (node->as.member.is_call || node->as.member.args.count != 0)
-        cg_fail(node, "VALMEM does not support member arguments");
+    if (target == NULL || target->type == NULL || name == NULL) cg_fail(node, "Invalid member expression");
+    if (node->as.member.is_call || node->as.member.args.count != 0) cg_fail(node, "VALMEM does not support member arguments");
 
     TypeKind type = target->type->kind;
     const char *label = NULL;
 
-    if (strcmp(name, "toString") == 0)
-        label = "$toStr";
-    else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE)
-        label = "$toInt";
-    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE)
-        label = "$cg$floor";
-    else if (strcmp(name, "length") == 0 && type == TYPE_STRING)
-        label = "$strLength";
-    else
-        cg_fail(node, "Unsupported member or member type");
+    if (strcmp(name, "toString") == 0) label = "$toStr";
+    else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE) label = "$toInt";
+    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE) label = "$cg$floor";
+    else if (strcmp(name, "length") == 0 && type == TYPE_STRING) label = "$strLength";
+    else cg_fail(node, "Unsupported member or member type");
 
     cg_generate_instructions(data, target);
     cg_call_function(data, label);
@@ -179,26 +160,26 @@ void cg_generate_member(GeneratorData *data, const AstNode *node)
 /**
  * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
  */
-static void cg_collect_local_node(NodeList *variables, AstNode *node);
+static void cg_collect_local_node(NodeList *locals, AstNode *node);
 
 /**
  * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
  */
-static void cg_collect_local_list(NodeList *variables, const NodeList *nodes)
+static void cg_collect_local_list(NodeList *locals, const NodeList *nodes)
 {
     for (size_t i = 0; i < nodes->count; i++)
     {
-        cg_collect_local_node(variables, nodes->items[i]);
+        cg_collect_local_node(locals, nodes->items[i]);
     }
 }
 
-static void cg_collect_local_node(NodeList *variables, AstNode *node)
+static void cg_collect_local_node(NodeList *locals, AstNode *node)
 {
     if (node == NULL) return;
 
     if (node->kind == NODE_PARAM || node->kind == NODE_VAR_DEF || node->kind == NODE_FOR)
     {
-        if (!nodelist_push(variables, node))
+        if (!nodelist_push(locals, node))
         {
             cg_fail(node, "Could not collect local declaration");
         }
@@ -207,54 +188,54 @@ static void cg_collect_local_node(NodeList *variables, AstNode *node)
     switch (node->kind)
     {
     case NODE_BLOCK:
-        cg_collect_local_list(variables, &node->as.block);
+        cg_collect_local_list(locals, &node->as.block);
         break;
 
     case NODE_VAR_DEF:
-        cg_collect_local_node(variables, node->as.var_def.init);
+        cg_collect_local_node(locals, node->as.var_def.init);
         break;
 
     case NODE_ASSIGN:
-        cg_collect_local_node(variables, node->as.assign.value);
+        cg_collect_local_node(locals, node->as.assign.value);
         break;
 
     case NODE_IF:
-        cg_collect_local_node(variables, node->as.if_stmt.cond);
-        cg_collect_local_node(variables, node->as.if_stmt.then_b);
-        cg_collect_local_node(variables, node->as.if_stmt.else_b);
+        cg_collect_local_node(locals, node->as.if_stmt.cond);
+        cg_collect_local_node(locals, node->as.if_stmt.then_b);
+        cg_collect_local_node(locals, node->as.if_stmt.else_b);
         break;
 
     case NODE_WHILE:
-        cg_collect_local_node(variables, node->as.while_stmt.cond);
-        cg_collect_local_node(variables, node->as.while_stmt.body);
+        cg_collect_local_node(locals, node->as.while_stmt.cond);
+        cg_collect_local_node(locals, node->as.while_stmt.body);
         break;
 
     case NODE_FOR:
-        cg_collect_local_node(variables, node->as.for_stmt.iterable);
-        cg_collect_local_node(variables, node->as.for_stmt.body);
+        cg_collect_local_node(locals, node->as.for_stmt.iterable);
+        cg_collect_local_node(locals, node->as.for_stmt.body);
         break;
 
     case NODE_RETURN:
-        cg_collect_local_node(variables, node->as.ret.value);
+        cg_collect_local_node(locals, node->as.ret.value);
         break;
 
     case NODE_UNOP:
-        cg_collect_local_node(variables, node->as.unop.operand);
+        cg_collect_local_node(locals, node->as.unop.operand);
         break;
 
     case NODE_BINOP:
-        cg_collect_local_node(variables, node->as.binop.left);
-        cg_collect_local_node(variables, node->as.binop.right);
+        cg_collect_local_node(locals, node->as.binop.left);
+        cg_collect_local_node(locals, node->as.binop.right);
         break;
 
     case NODE_CALL:
-        cg_collect_local_node(variables, node->as.call.callee);
-        cg_collect_local_list(variables, &node->as.call.args);
+        cg_collect_local_node(locals, node->as.call.callee);
+        cg_collect_local_list(locals, &node->as.call.args);
         break;
 
     case NODE_MEMBER:
-        cg_collect_local_node(variables, node->as.member.target);
-        cg_collect_local_list(variables, &node->as.member.args);
+        cg_collect_local_node(locals, node->as.member.target);
+        cg_collect_local_list(locals, &node->as.member.args);
         break;
 
     default:
@@ -271,17 +252,53 @@ NodeList cg_collect_locals(const AstNode *node)
     return variables;
 }
 
+SymData *cg_get_local_symbol(const AstNode *node)
+{
+    SymData *sym = NULL;
+
+    switch (node->kind)
+    {
+    case NODE_VAR:
+        sym = node->as.var.sym;
+        break;
+    case NODE_VAR_DEF:
+        sym = node->as.var_def.sym;
+        break;
+    case NODE_ASSIGN:
+        sym = node->as.assign.sym;
+        break;
+    case NODE_PARAM:
+        sym = node->as.param.sym;
+        break;
+    case NODE_FOR:
+        sym = node->as.for_stmt.sym;
+        break;
+    default:
+        cg_fail(node, "Expected local variable node");
+        break;
+    }
+
+    if (sym == NULL || sym->name == NULL) cg_fail(node, "Missing variable symbol");
+
+    return sym;
+}
+
+void cg_format_lf(FILE *out, const char *instr, SymData *sym)
+{
+    fprintf(out, "%s LF@$cg$%s_%d\n", instr, sym->name, sym->id);
+}
+
 void cg_generate_built_in_functions(GeneratorData *data)
 {
     // readLine(): String
     fputs("LABEL $readLine\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_input\n"
-          "READ LF@$cg_input string\n"
-          "JUMPIFNEQ $cg_readLine_ok LF@$cg_input nil@nil\n"
-          "MOVE LF@$cg_input string@\n"
-          "LABEL $cg_readLine_ok\n"
-          "PUSHS LF@$cg_input\n"
+          "DEFVAR LF@$cg$input\n"
+          "READ LF@$cg$input string\n"
+          "JUMPIFNEQ $cg$readLine_ok LF@$cg$input nil@nil\n"
+          "MOVE LF@$cg$input string@\n"
+          "LABEL $cg$readLine_ok\n"
+          "PUSHS LF@$cg$input\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -289,12 +306,12 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // readInt(): Int
     fputs("LABEL $readInt\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_input\n"
-          "READ LF@$cg_input int\n"
-          "JUMPIFNEQ $cg_readInt_ok LF@$cg_input nil@nil\n"
-          "MOVE LF@$cg_input int@0\n"
-          "LABEL $cg_readInt_ok\n"
-          "PUSHS LF@$cg_input\n"
+          "DEFVAR LF@$cg$input\n"
+          "READ LF@$cg$input int\n"
+          "JUMPIFNEQ $cg$readInt_ok LF@$cg$input nil@nil\n"
+          "MOVE LF@$cg$input int@0\n"
+          "LABEL $cg$readInt_ok\n"
+          "PUSHS LF@$cg$input\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -302,12 +319,12 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // readDouble(): Double
     fputs("LABEL $readDouble\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_input\n"
-          "READ LF@$cg_input float\n"
-          "JUMPIFNEQ $cg_readDouble_ok LF@$cg_input nil@nil\n"
-          "MOVE LF@$cg_input float@0x0p+0\n"
-          "LABEL $cg_readDouble_ok\n"
-          "PUSHS LF@$cg_input\n"
+          "DEFVAR LF@$cg$input\n"
+          "READ LF@$cg$input float\n"
+          "JUMPIFNEQ $cg$readDouble_ok LF@$cg$input nil@nil\n"
+          "MOVE LF@$cg$input float@0x0p+0\n"
+          "LABEL $cg$readDouble_ok\n"
+          "PUSHS LF@$cg$input\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -315,12 +332,12 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // readBoolean(): Boolean
     fputs("LABEL $readBoolean\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_input\n"
-          "READ LF@$cg_input bool\n"
-          "JUMPIFNEQ $cg_readBoolean_ok LF@$cg_input nil@nil\n"
-          "MOVE LF@$cg_input bool@false\n"
-          "LABEL $cg_readBoolean_ok\n"
-          "PUSHS LF@$cg_input\n"
+          "DEFVAR LF@$cg$input\n"
+          "READ LF@$cg$input bool\n"
+          "JUMPIFNEQ $cg$readBoolean_ok LF@$cg$input nil@nil\n"
+          "MOVE LF@$cg$input bool@false\n"
+          "LABEL $cg$readBoolean_ok\n"
+          "PUSHS LF@$cg$input\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -328,7 +345,6 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // toInt(value: Double): Int
     fputs("LABEL $toInt\n"
           "PUSHFRAME\n"
-          "PUSHS LF@$cg_arg_0\n"
           "FLOAT2INTS\n"
           "POPFRAME\n"
           "RETURN\n",
@@ -337,9 +353,11 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // strLength(value: String): Int
     fputs("LABEL $strLength\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_result\n"
-          "STRLEN LF@$cg_result LF@$cg_arg_0\n"
-          "PUSHS LF@$cg_result\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$result\n"
+          "POPS LF@$cg$value\n"
+          "STRLEN LF@$cg$result LF@$cg$value\n"
+          "PUSHS LF@$cg$result\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -347,47 +365,43 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // toStr(value: Any): String
     fputs("LABEL $toStr\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_result\n"
-          "DEFVAR LF@$cg_type\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$result\n"
+          "DEFVAR LF@$cg$type\n"
+          "POPS LF@$cg$value\n"
 
-          // Determine argument type
-          "TYPE LF@$cg_type LF@$cg_arg_0\n"
-          "JUMPIFEQ $cg_toStr_int LF@$cg_type string@int\n"
-          "JUMPIFEQ $cg_toStr_float LF@$cg_type string@float\n"
-          "JUMPIFEQ $cg_toStr_string LF@$cg_type string@string\n"
-          "JUMPIFEQ $cg_toStr_bool LF@$cg_type string@bool\n"
-          "JUMPIFEQ $cg_toStr_unit LF@$cg_type string@nil\n"
+          // Determine the argument type.
+          "TYPE LF@$cg$type LF@$cg$value\n"
+          "JUMPIFEQ $cg$toStr_int LF@$cg$type string@int\n"
+          "JUMPIFEQ $cg$toStr_float LF@$cg$type string@float\n"
+          "JUMPIFEQ $cg$toStr_string LF@$cg$type string@string\n"
+          "JUMPIFEQ $cg$toStr_bool LF@$cg$type string@bool\n"
+          "JUMPIFEQ $cg$toStr_unit LF@$cg$type string@nil\n"
           "EXIT int@53\n"
 
-          // Int
-          "LABEL $cg_toStr_int\n"
-          "INT2STR LF@$cg_result LF@$cg_arg_0\n"
-          "JUMP $cg_toStr_end\n"
+          "LABEL $cg$toStr_int\n"
+          "INT2STR LF@$cg$result LF@$cg$value\n"
+          "JUMP $cg$toStr_end\n"
 
-          // Double
-          "LABEL $cg_toStr_float\n"
-          "FLOAT2STR LF@$cg_result LF@$cg_arg_0\n"
-          "JUMP $cg_toStr_end\n"
+          "LABEL $cg$toStr_float\n"
+          "FLOAT2STR LF@$cg$result LF@$cg$value\n"
+          "JUMP $cg$toStr_end\n"
 
-          // String
-          "LABEL $cg_toStr_string\n"
-          "MOVE LF@$cg_result LF@$cg_arg_0\n"
-          "JUMP $cg_toStr_end\n"
+          "LABEL $cg$toStr_string\n"
+          "MOVE LF@$cg$result LF@$cg$value\n"
+          "JUMP $cg$toStr_end\n"
 
-          // Boolean
-          "LABEL $cg_toStr_bool\n"
-          "MOVE LF@$cg_result string@false\n"
-          "JUMPIFNEQ $cg_toStr_end LF@$cg_arg_0 bool@true\n"
-          "MOVE LF@$cg_result string@true\n"
-          "JUMP $cg_toStr_end\n"
+          "LABEL $cg$toStr_bool\n"
+          "MOVE LF@$cg$result string@false\n"
+          "JUMPIFNEQ $cg$toStr_end LF@$cg$value bool@true\n"
+          "MOVE LF@$cg$result string@true\n"
+          "JUMP $cg$toStr_end\n"
 
-          // Unit
-          "LABEL $cg_toStr_unit\n"
-          "MOVE LF@$cg_result string@()\n"
+          "LABEL $cg$toStr_unit\n"
+          "MOVE LF@$cg$result string@()\n"
 
-          // Return result
-          "LABEL $cg_toStr_end\n"
-          "PUSHS LF@$cg_result\n"
+          "LABEL $cg$toStr_end\n"
+          "PUSHS LF@$cg$result\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -395,7 +409,6 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // chr(code: Int): String
     fputs("LABEL $chr\n"
           "PUSHFRAME\n"
-          "PUSHS LF@$cg_arg_0\n"
           "INT2CHARS\n"
           "POPFRAME\n"
           "RETURN\n",
@@ -404,28 +417,30 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // ord(value: String, index: Int): Int
     fputs("LABEL $ord\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_len\n"
-          "DEFVAR LF@$cg_cond\n"
-          "DEFVAR LF@$cg_result\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$index\n"
+          "DEFVAR LF@$cg$len\n"
+          "DEFVAR LF@$cg$cond\n"
+          "DEFVAR LF@$cg$result\n"
+          "POPS LF@$cg$index\n"
+          "POPS LF@$cg$value\n"
 
-          "STRLEN LF@$cg_len LF@$cg_arg_0\n"
+          "STRLEN LF@$cg$len LF@$cg$value\n"
 
-          // Check negative index
-          "LT LF@$cg_cond LF@$cg_arg_1 int@0\n"
-          "JUMPIFEQ $cg_ord_invalid LF@$cg_cond bool@true\n"
+          // Check 0 <= index < length.
+          "LT LF@$cg$cond LF@$cg$index int@0\n"
+          "JUMPIFEQ $cg$ord_invalid LF@$cg$cond bool@true\n"
+          "LT LF@$cg$cond LF@$cg$index LF@$cg$len\n"
+          "JUMPIFEQ $cg$ord_invalid LF@$cg$cond bool@false\n"
 
-          // Check index < string length
-          "LT LF@$cg_cond LF@$cg_arg_1 LF@$cg_len\n"
-          "JUMPIFEQ $cg_ord_invalid LF@$cg_cond bool@false\n"
+          "STRI2INT LF@$cg$result LF@$cg$value LF@$cg$index\n"
+          "JUMP $cg$ord_end\n"
 
-          "STRI2INT LF@$cg_result LF@$cg_arg_0 LF@$cg_arg_1\n"
-          "JUMP $cg_ord_end\n"
+          "LABEL $cg$ord_invalid\n"
+          "MOVE LF@$cg$result int@-1\n"
 
-          "LABEL $cg_ord_invalid\n"
-          "MOVE LF@$cg_result int@-1\n"
-
-          "LABEL $cg_ord_end\n"
-          "PUSHS LF@$cg_result\n"
+          "LABEL $cg$ord_end\n"
+          "PUSHS LF@$cg$result\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
@@ -433,106 +448,99 @@ void cg_generate_built_in_functions(GeneratorData *data)
     // subStr(value: String, start: Int, end: Int): String
     fputs("LABEL $subStr\n"
           "PUSHFRAME\n"
-          "DEFVAR LF@$cg_len\n"
-          "DEFVAR LF@$cg_cond\n"
-          "DEFVAR LF@$cg_index\n"
-          "DEFVAR LF@$cg_char\n"
-          "DEFVAR LF@$cg_result\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$start\n"
+          "DEFVAR LF@$cg$end\n"
+          "DEFVAR LF@$cg$len\n"
+          "DEFVAR LF@$cg$cond\n"
+          "DEFVAR LF@$cg$index\n"
+          "DEFVAR LF@$cg$char\n"
+          "DEFVAR LF@$cg$result\n"
+          "POPS LF@$cg$end\n"
+          "POPS LF@$cg$start\n"
+          "POPS LF@$cg$value\n"
 
-          "STRLEN LF@$cg_len LF@$cg_arg_0\n"
+          "STRLEN LF@$cg$len LF@$cg$value\n"
 
           // start < 0
-          "LT LF@$cg_cond LF@$cg_arg_1 int@0\n"
-          "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+          "LT LF@$cg$cond LF@$cg$start int@0\n"
+          "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n"
 
           // end < 0
-          "LT LF@$cg_cond LF@$cg_arg_2 int@0\n"
-          "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+          "LT LF@$cg$cond LF@$cg$end int@0\n"
+          "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n"
 
           // start > end
-          "GT LF@$cg_cond LF@$cg_arg_1 LF@$cg_arg_2\n"
-          "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+          "GT LF@$cg$cond LF@$cg$start LF@$cg$end\n"
+          "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n"
 
           // start >= length
-          "LT LF@$cg_cond LF@$cg_arg_1 LF@$cg_len\n"
-          "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@false\n"
+          "LT LF@$cg$cond LF@$cg$start LF@$cg$len\n"
+          "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@false\n"
 
           // end > length
-          "GT LF@$cg_cond LF@$cg_arg_2 LF@$cg_len\n"
-          "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n"
+          "GT LF@$cg$cond LF@$cg$end LF@$cg$len\n"
+          "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n"
 
-          // Initialize result and index
-          "MOVE LF@$cg_result string@\n"
-          "MOVE LF@$cg_index LF@$cg_arg_1\n"
+          "MOVE LF@$cg$result string@\n"
+          "MOVE LF@$cg$index LF@$cg$start\n"
 
-          "LABEL $cg_subStr_loop\n"
+          "LABEL $cg$subStr_loop\n"
+          "LT LF@$cg$cond LF@$cg$index LF@$cg$end\n"
+          "JUMPIFEQ $cg$subStr_done LF@$cg$cond bool@false\n"
 
-          // Continue while index < end
-          "LT LF@$cg_cond LF@$cg_index LF@$cg_arg_2\n"
-          "JUMPIFEQ $cg_subStr_done LF@$cg_cond bool@false\n"
+          "GETCHAR LF@$cg$char LF@$cg$value LF@$cg$index\n"
+          "CONCAT LF@$cg$result LF@$cg$result LF@$cg$char\n"
+          "ADD LF@$cg$index LF@$cg$index int@1\n"
+          "JUMP $cg$subStr_loop\n"
 
-          // Append character
-          "GETCHAR LF@$cg_char LF@$cg_arg_0 LF@$cg_index\n"
-          "CONCAT LF@$cg_result LF@$cg_result LF@$cg_char\n"
-
-          // Increment index
-          "ADD LF@$cg_index LF@$cg_index int@1\n"
-          "JUMP $cg_subStr_loop\n"
-
-          "LABEL $cg_subStr_done\n"
-          "PUSHS LF@$cg_result\n"
+          "LABEL $cg$subStr_done\n"
+          "PUSHS LF@$cg$result\n"
           "POPFRAME\n"
           "RETURN\n"
 
-          // Invalid indices
-          "LABEL $cg_subStr_error\n"
+          "LABEL $cg$subStr_error\n"
           "EXIT int@40\n",
           data->out);
 
     // Internal VALMEM helper: floor(value: Double): Double
     fputs("LABEL $cg$floor\n"
           "PUSHFRAME\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$result\n"
+          "DEFVAR LF@$cg$cond\n"
+          "POPS LF@$cg$value\n"
 
-          "DEFVAR LF@$cg_floor_result\n"
-          "DEFVAR LF@$cg_floor_cond\n"
+          // Preserve NaN and signed zero.
+          "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@false\n"
+          "EQ LF@$cg$cond LF@$cg$value float@0x0p+0\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-          // Preserve NaN if it occurs
-          "EQ LF@$cg_floor_cond LF@$cg_arg_0 LF@$cg_arg_0\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@false\n"
+          // Values with magnitude above 2^52 have no fractional part.
+          "GT LF@$cg$cond LF@$cg$value float@0x1p+52\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+          "LT LF@$cg$cond LF@$cg$value float@-0x1p+52\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-          // Preserve positive and negative zero
-          "EQ LF@$cg_floor_cond LF@$cg_arg_0 float@0x0p+0\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
-
-          // A Double with magnitude above 2^52 already has
-          // no fractional part. Avoid integer conversion.
-          "GT LF@$cg_floor_cond LF@$cg_arg_0 float@0x1p+52\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
-
-          "LT LF@$cg_floor_cond LF@$cg_arg_0 float@-0x1p+52\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg_floor_cond bool@true\n"
-
-          // Truncate the fractional part and convert back to Double
-          "PUSHS LF@$cg_arg_0\n"
+          // Truncate and convert back to Double.
+          "PUSHS LF@$cg$value\n"
           "FLOAT2INTS\n"
           "INT2FLOATS\n"
-          "POPS LF@$cg_floor_result\n"
+          "POPS LF@$cg$result\n"
 
-          // For negative fractional values, truncation is too high
-          "LT LF@$cg_floor_cond LF@$cg_arg_0 LF@$cg_floor_result\n"
-          "JUMPIFEQ $cg$floor_done LF@$cg_floor_cond bool@false\n"
-
-          // Correct the result by subtracting 1.0
-          "SUB LF@$cg_floor_result LF@$cg_floor_result float@0x1p+0\n"
+          // Subtract one when truncation rounded a negative value up.
+          "LT LF@$cg$cond LF@$cg$value LF@$cg$result\n"
+          "JUMPIFEQ $cg$floor_done LF@$cg$cond bool@false\n"
+          "SUB LF@$cg$result LF@$cg$result float@0x1p+0\n"
 
           "LABEL $cg$floor_done\n"
-          "PUSHS LF@$cg_floor_result\n"
+          "PUSHS LF@$cg$result\n"
           "POPFRAME\n"
           "RETURN\n"
 
-          // Return the original value when already integral
           "LABEL $cg$floor_original\n"
-          "PUSHS LF@$cg_arg_0\n"
+          "PUSHS LF@$cg$value\n"
           "POPFRAME\n"
           "RETURN\n",
           data->out);
