@@ -514,7 +514,7 @@ static void test_whole_program(void) {
     AstNode block = {0}; block.kind = NODE_BLOCK;
     block.as.block.items = statements; block.as.block.count = 1;
     AstNode function = {0}; function.kind = NODE_FUNC_DEF;
-    function.as.func.name = "run"; function.as.func.is_main = true;
+    function.as.func.name = "main"; function.as.func.is_main = true;
     function.as.func.ret_type = type_basic(TYPE_UNIT);
     function.as.func.ret_explicit = true;
     function.as.func.body = &block;
@@ -530,11 +530,11 @@ static void test_whole_program(void) {
         "DEFVAR GF@$cg$discard\n"
         "DEFVAR GF@$cg$str_left\nDEFVAR GF@$cg$str_right\n"
         "JUMP $cg$main\n"
-        "LABEL $run\nPUSHFRAME\n"
+        "LABEL $main\nPUSHFRAME\n"
         "PUSHS string@Hello\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n"
         "PUSHS nil@nil\nPOPFRAME\nRETURN\n";
     const char *epilogue =
-        "LABEL $cg$main\nCREATEFRAME\nCALL $run\nEXIT int@0\n";
+        "LABEL $cg$main\nCREATEFRAME\nCALL $main\nEXIT int@0\n";
     CHECK(strncmp(actual, prefix, strlen(prefix)) == 0);
     CHECK(strlen(actual) >= strlen(epilogue));
     if (strlen(actual) >= strlen(epilogue)) {
@@ -878,20 +878,20 @@ static void test_builtin_function_definitions(void) {
         "STRI2INT LF@$cg$result LF@$cg$value LF@$cg$index\n");
     check_builtin_body(output, "ord", "subStr",
         "MOVE LF@$cg$result int@-1\n");
-    check_builtin_body(output, "subStr", "cg$floor",
+    check_builtin_body(output, "subStr", "floor",
         "POPS LF@$cg$end\n"
         "POPS LF@$cg$start\n"
         "POPS LF@$cg$value\n"
         "STRLEN LF@$cg$len LF@$cg$value\n");
-    check_builtin_body(output, "subStr", "cg$floor",
+    check_builtin_body(output, "subStr", "floor",
         "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n");
-    check_builtin_body(output, "subStr", "cg$floor",
+    check_builtin_body(output, "subStr", "floor",
         "GETCHAR LF@$cg$char LF@$cg$value LF@$cg$index\n"
         "CONCAT LF@$cg$result LF@$cg$result LF@$cg$char\n");
-    check_builtin_body(output, "subStr", "cg$floor",
+    check_builtin_body(output, "subStr", "floor",
         "ADD LF@$cg$index LF@$cg$index int@1\n"
         "JUMP $cg$subStr_loop\n");
-    check_builtin_body(output, "subStr", "cg$floor",
+    check_builtin_body(output, "subStr", "floor",
         "LABEL $cg$subStr_error\nEXIT int@40\n");
     free(output);
 }
@@ -1096,7 +1096,7 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &floor_node,
         "PUSHS float@-0x1.4p+1\n"
         "CREATEFRAME\n"
-        "CALL $cg$floor\n");
+        "CALL $floor\n");
 
     // (-2.5).floor.toInt -> Int
     AstNode to_int = {0};
@@ -1108,7 +1108,7 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &to_int,
         "PUSHS float@-0x1.4p+1\n"
         "CREATEFRAME\n"
-        "CALL $cg$floor\n"
+        "CALL $floor\n"
         "CREATEFRAME\n"
         "CALL $toInt\n");
 
@@ -1229,6 +1229,124 @@ static void test_for(void)
 }
 
 
+/**
+ * AI: ChatGPT, prompt "Odstranil jsem $cg prefix u uživatelských funkcí nechal ho pouze u mainu, zkontroluj zda není někdě nějaká chyba a zároven oprav případné chyby v test_codegen a přidej test_lambdas"
+ */
+static void test_lambdas(void)
+{
+    Type *int_type = type_basic(TYPE_INT);
+    Type *unit_type = type_basic(TYPE_UNIT);
+    Type *sum_params[] = { int_type, int_type };
+    Type sum_type = {
+        .kind = TYPE_FUNC, .params = sum_params, .param_count = 2, .ret = int_type,
+    };
+    Type factory_type = { .kind = TYPE_FUNC, .ret = &sum_type };
+
+    SymData a_sym = { .name = "a", .type = int_type, .id = 1 };
+    SymData b_sym = { .name = "b", .type = int_type, .id = 2 };
+    AstNode a_param = {
+        .kind = NODE_PARAM, .type = int_type,
+        .as.param = { .name = "a", .type = int_type, .sym = &a_sym },
+    };
+    AstNode b_param = {
+        .kind = NODE_PARAM, .type = int_type,
+        .as.param = { .name = "b", .type = int_type, .sym = &b_sym },
+    };
+    AstNode *params[] = { &a_param, &b_param };
+    AstNode a = var(&a_sym);
+    AstNode b = var(&b_sym);
+    AstNode sum = binop(TOKEN_PLUS, &a, &b, TYPE_INT);
+
+    // def makeAdder(): (Int, Int) => Int = (a: Int, b: Int) => a + b
+    AstNode lambda = {
+        .kind = NODE_LAMBDA, .type = &sum_type,
+        .as.lambda = { .params = { .items = params, .count = 2 }, .body = &sum },
+    };
+    AstNode make_adder = {
+        .kind = NODE_FUNC_DEF, .type = &factory_type,
+        .as.func = {
+            .name = "makeAdder", .ret_explicit = true,
+            .ret_type = &sum_type, .body = &lambda,
+        },
+    };
+
+    // val call: () => (Int, Int) => Int = makeAdder
+    SymData make_adder_sym = {
+        .name = "makeAdder", .is_function = true, .type = &factory_type,
+    };
+    SymData factory_sym = { .name = "call", .type = &factory_type, .id = 0 };
+    AstNode make_adder_ref = var(&make_adder_sym);
+    AstNode factory_def = {
+        .kind = NODE_VAR_DEF, .type = unit_type,
+        .as.var_def = {
+            .name = "call", .declared = &factory_type,
+            .init = &make_adder_ref, .sym = &factory_sym,
+        },
+    };
+
+    // val f = call()
+    SymData f_sym = { .name = "f", .type = &sum_type, .id = 4 };
+    AstNode factory_ref = var(&factory_sym);
+    AstNode factory_call = {
+        .kind = NODE_CALL, .type = &sum_type, .as.call.callee = &factory_ref,
+    };
+    AstNode f_def = {
+        .kind = NODE_VAR_DEF, .type = unit_type,
+        .as.var_def = { .name = "f", .init = &factory_call, .sym = &f_sym },
+    };
+
+    // print(f(10, 5))
+    AstNode f_ref = var(&f_sym);
+    AstNode ten = int_lit(10);
+    AstNode five = int_lit(5);
+    AstNode *sum_args[] = { &ten, &five };
+    AstNode f_call = {
+        .kind = NODE_CALL, .type = int_type,
+        .as.call = { .callee = &f_ref, .args = { .items = sum_args, .count = 2 } },
+    };
+    AstNode *print_args[1];
+    AstNode print = print_call(&f_call, print_args);
+    AstNode *statements[] = { &factory_def, &f_def, &print };
+    AstNode body = {
+        .kind = NODE_BLOCK, .type = unit_type,
+        .as.block = { .items = statements, .count = 3 },
+    };
+    AstNode run = {
+        .kind = NODE_FUNC_DEF,
+        .as.func = {
+            .name = "run", .is_main = true, .ret_explicit = true,
+            .ret_type = unit_type, .body = &body,
+        },
+    };
+    AstNode *functions[] = { &make_adder, &run };
+    AstNode program = {
+        .kind = NODE_PROGRAM, .as.program = { .items = functions, .count = 2 },
+    };
+
+    char *output = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (output == NULL) return;
+
+    CHECK(strstr(output, "LABEL $makeAdder\nPUSHFRAME\n"
+        "JUMP $cg$lambda_end_0\nLABEL $cg$lambda_0\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$a_1\nDEFVAR LF@$cg$b_2\n"
+        "POPS LF@$cg$b_2\nPOPS LF@$cg$a_1\n"
+        "PUSHS LF@$cg$a_1\nPUSHS LF@$cg$b_2\nADDS\nPOPFRAME\nRETURN\n"
+        "LABEL $cg$lambda_end_0\nPUSHS string@$cg$lambda_0\nPOPFRAME\nRETURN\n") != NULL);
+    CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$call_0\nDEFVAR LF@$cg$f_4\n"
+        "DEFVAR LF@$cg$call$0\nDEFVAR LF@$cg$call$1\n"
+        "PUSHS string@$makeAdder\nPOPS LF@$cg$call_0\n") != NULL);
+    CHECK(count_occurrences(output, "DEFVAR LF@$cg$call_0\n") == 1);
+    CHECK(strstr(output, "PUSHS LF@$cg$call_0\nPOPS LF@$cg$call$0\n"
+        "CREATEFRAME\nCALL LF@$cg$call$0\nPOPS LF@$cg$f_4\n") != NULL);
+    CHECK(strstr(output, "PUSHS LF@$cg$f_4\nPOPS LF@$cg$call$1\n"
+        "PUSHS int@10\nPUSHS int@5\nCREATEFRAME\nCALL LF@$cg$call$1\n"
+        "POPS GF@$cg$print\nWRITE GF@$cg$print\n") != NULL);
+    check_unique_labels(output);
+    check_jump_targets(output);
+    free(output);
+}
+
 int main(void) {
     test_literals();
     test_strings();
@@ -1251,5 +1369,6 @@ int main(void) {
     test_implicit_unit_function();
     test_valmem();
     test_for();
+    test_lambdas();
     return TEST_RESULT();
 }
