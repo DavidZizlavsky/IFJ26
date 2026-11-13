@@ -22,7 +22,8 @@ typedef struct SymData
     bool is_function; /* True == function, false == variable */
     Type *type;       /* Data type from types.h */
     bool defined;     /* True if already defined (not just declared) */
-
+    bool is_mutable;  /* True if mutable (can be reassigned) */
+    int id;          /* Unique ID for the symbol (used for code generation) */
     /* !! Ill add more attributes later !! */
 } SymData;
 
