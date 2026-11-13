@@ -218,7 +218,6 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             fputs("PUSHS nil@nil\n", data->out);
             break;
         }
-
         
         //Generate statements for all block items but not for the last one
         for (size_t i = 0; i < count - 1; i++) {
