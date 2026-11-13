@@ -24,7 +24,18 @@ void cg_fail(const AstNode *node, const char *message)
 
 bool cg_is_print(const AstNode *node)
 {
-    return node != NULL && node->kind == NODE_CALL && strcmp(cg_get_call_name(node), "print") == 0;
+    return node != NULL && node->kind == NODE_CALL && !cg_is_indirect_call(node) && strcmp(cg_get_call_name(node), "print") == 0;
+}
+
+bool cg_is_indirect_call(const AstNode *node)
+{
+    const AstNode *callee = node->as.call.callee;
+
+    if (callee == NULL) return false;
+    if (callee->kind != NODE_VAR) return true;
+
+    const SymData *sym = callee->as.var.sym;
+    return sym != NULL && !sym->is_function;
 }
 
 bool cg_is_number(TypeKind kind)
@@ -149,7 +160,7 @@ void cg_generate_member(GeneratorData *data, const AstNode *node)
 
     if (strcmp(name, "toString") == 0) label = "$toStr";
     else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE) label = "$toInt";
-    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE) label = "$cg$floor";
+    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE) label = "$floor";
     else if (strcmp(name, "length") == 0 && type == TYPE_STRING) label = "$strLength";
     else cg_fail(node, "Unsupported member or member type");
 
@@ -233,6 +244,7 @@ static void cg_collect_local_node(NodeList *locals, AstNode *node)
         break;
 
     case NODE_CALL:
+        if (cg_is_indirect_call(node) && !nodelist_push(locals, node)) cg_fail(node, "Could not collect indirect call");
         cg_collect_local_node(locals, node->as.call.callee);
         cg_collect_local_list(locals, &node->as.call.args);
         break;
@@ -251,8 +263,13 @@ NodeList cg_collect_locals(const AstNode *node)
 {
     NodeList variables;
     nodelist_init(&variables);
-    cg_collect_local_list(&variables, &node->as.func.params);
-    cg_collect_local_node(&variables, node->as.func.body);
+    if (node->kind == NODE_LAMBDA) {
+        cg_collect_local_list(&variables, &node->as.lambda.params);
+        cg_collect_local_node(&variables, node->as.lambda.body);
+    } else {
+        cg_collect_local_list(&variables, &node->as.func.params);
+        cg_collect_local_node(&variables, node->as.func.body);
+    }
     return variables;
 }
 
@@ -381,7 +398,7 @@ void cg_generate_built_in_functions(GeneratorData *data)
           "JUMPIFEQ $cg$toStr_string LF@$cg$type string@string\n"
           "JUMPIFEQ $cg$toStr_bool LF@$cg$type string@bool\n"
           "JUMPIFEQ $cg$toStr_unit LF@$cg$type string@nil\n"
-          "EXIT int@53\n"
+          "EXIT int@40\n"
 
           "LABEL $cg$toStr_int\n"
           "INT2STR LF@$cg$result LF@$cg$value\n"
@@ -508,44 +525,44 @@ void cg_generate_built_in_functions(GeneratorData *data)
           data->out);
 
     // Internal VALMEM helper: floor(value: Double): Double
-    fputs("LABEL $cg$floor\n"
-          "PUSHFRAME\n"
-          "DEFVAR LF@$cg$value\n"
-          "DEFVAR LF@$cg$result\n"
-          "DEFVAR LF@$cg$cond\n"
-          "POPS LF@$cg$value\n"
+    fputs("LABEL $floor\n"
+      "PUSHFRAME\n"
+      "DEFVAR LF@$cg$value\n"
+      "DEFVAR LF@$cg$result\n"
+      "DEFVAR LF@$cg$cond\n"
+      "POPS LF@$cg$value\n"
 
-          // Preserve NaN and signed zero.
-          "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@false\n"
-          "EQ LF@$cg$cond LF@$cg$value float@0x0p+0\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+      // Preserve NaN and signed zero.
+      "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
+      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@false\n"
+      "EQ LF@$cg$cond LF@$cg$value float@0x0p+0\n"
+      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-          // Values with magnitude above 2^52 have no fractional part.
-          "GT LF@$cg$cond LF@$cg$value float@0x1p+52\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
-          "LT LF@$cg$cond LF@$cg$value float@-0x1p+52\n"
-          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+      // Values with magnitude above 2^52 have no fractional part.
+      "GT LF@$cg$cond LF@$cg$value float@0x1p+52\n"
+      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+      "LT LF@$cg$cond LF@$cg$value float@-0x1p+52\n"
+      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-          // Truncate and convert back to Double.
-          "PUSHS LF@$cg$value\n"
-          "FLOAT2INTS\n"
-          "INT2FLOATS\n"
-          "POPS LF@$cg$result\n"
+      // Truncate and convert back to Double.
+      "PUSHS LF@$cg$value\n"
+      "FLOAT2INTS\n"
+      "INT2FLOATS\n"
+      "POPS LF@$cg$result\n"
 
-          // Subtract one when truncation rounded a negative value up.
-          "LT LF@$cg$cond LF@$cg$value LF@$cg$result\n"
-          "JUMPIFEQ $cg$floor_done LF@$cg$cond bool@false\n"
-          "SUB LF@$cg$result LF@$cg$result float@0x1p+0\n"
+      // Subtract one when truncation rounded a negative value up.
+      "LT LF@$cg$cond LF@$cg$value LF@$cg$result\n"
+      "JUMPIFEQ $cg$floor_done LF@$cg$cond bool@false\n"
+      "SUB LF@$cg$result LF@$cg$result float@0x1p+0\n"
 
-          "LABEL $cg$floor_done\n"
-          "PUSHS LF@$cg$result\n"
-          "POPFRAME\n"
-          "RETURN\n"
+      "LABEL $cg$floor_done\n"
+      "PUSHS LF@$cg$result\n"
+      "POPFRAME\n"
+      "RETURN\n"
 
-          "LABEL $cg$floor_original\n"
-          "PUSHS LF@$cg$value\n"
-          "POPFRAME\n"
-          "RETURN\n",
-          data->out);
+      "LABEL $cg$floor_original\n"
+      "PUSHS LF@$cg$value\n"
+      "POPFRAME\n"
+      "RETURN\n",
+      data->out);
 }

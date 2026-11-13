@@ -32,11 +32,21 @@ void cg_fail(const AstNode *node, const char *message);
  */
 bool cg_is_print(const AstNode *node);
 
+/**
+ * @brief Checks whether the given node contains indirect calls.
+ * 
+ * @param node the ast node
+ * 
+ * @return true if it contains, otherwise false
+ */
+bool cg_is_indirect_call(const AstNode *node);
 
 /**
  * @brief Checks whether the given type is a number (int or double)..
  * 
  * @param kind the type kind
+ * 
+ * @return true if the kind is number, otherwise false
  */
 bool cg_is_number(TypeKind kind);
 
@@ -45,6 +55,8 @@ bool cg_is_number(TypeKind kind);
  * 
  * @param op the operation
  * @param strings true if its string operations, otherwise false
+ * 
+ * @return true if the bi-op is valid, otherwise false
  */
 bool cg_is_valid_binop(TokenType op, bool strings);
 
@@ -52,6 +64,8 @@ bool cg_is_valid_binop(TokenType op, bool strings);
  * @brief Checks whether the type of the node is unit.
  * 
  * @param node the AST node
+ * 
+ * @return true if the node is unit, otherwise false
  */
 bool cg_is_unit(const AstNode *node);
 
@@ -79,6 +93,8 @@ void cg_convert_numbers(GeneratorData *data, TypeKind expected, TypeKind current
  * @param op the operation
  * @param ints whether the numbers are both Int, otherwise false
  * @param negate whether the result should be negated, otherwise false
+ * 
+ * @return the instruction of the given operator
  */
 const char *cg_get_instruction(TokenType op, bool ints, bool *negate);
 
@@ -87,6 +103,8 @@ const char *cg_get_instruction(TokenType op, bool ints, bool *negate);
  * @brief Returns the name of the function.
  * 
  * @param node the AST node
+ * 
+ * @return the name of the function that will be called
  */
 const char *cg_get_call_name(const AstNode *node);
 
@@ -95,7 +113,7 @@ const char *cg_get_call_name(const AstNode *node);
  * 
  * @param node the AST node
  * 
- * @returns the Type of call func, if not found then NULL
+ * @return the Type of call func, if not found then NULL
  */
 const Type *cg_call_signature(const AstNode *node);
 
@@ -129,6 +147,7 @@ NodeList cg_collect_locals(const AstNode *node);
  * @brief Returns the resolved symbol of a local declaration or use.
  * 
  * @param node the AST node
+ * 
  * @return symdata for the given node 
  */
 SymData *cg_get_local_symbol(const AstNode *node);
