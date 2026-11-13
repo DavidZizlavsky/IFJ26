@@ -77,6 +77,80 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
     fprintf(data->out, "LABEL $cg$end_if_%d\n", id);
 }
 
+/**
+ * @brief Generates instructions for NODE_FOR
+ * 
+ * @param data the generator data
+ * @param node the ast node
+ * 
+ * AI: Claude, prompt "Vytvoř mi funkci, která vygeneruje instrukce dle IFJcode26 pro NODE_FOR a rozšíření CONTROL, včetně rozsahů to a until, volitelné kroku a kontrolou "guards" neboli podmínek"
+ */
+static void cg_generate_for(GeneratorData *data, const AstNode *node)
+{
+    const AstNode *from = node->as.for_stmt.from;
+    const AstNode *to = node->as.for_stmt.to;
+    const AstNode *step = node->as.for_stmt.step;
+    const NodeList *guards = &node->as.for_stmt.guards;
+    bool inclusive = node->as.for_stmt.inclusive;
+
+    if (from == NULL || to == NULL) cg_fail(node, "Expected an integer range in for");
+    
+    SymData *iter = cg_get_local_symbol(node);
+    FILE *out = data->out;
+    int id = data->counter++;
+
+    // Evaluate the bounds and the step once, before the first iteration.
+    cg_generate_instructions(data, from);
+    cg_format_lf(out, "POPS", iter);
+
+    cg_generate_instructions(data, to);
+    fprintf(out, "POPS LF@$cg$for$end_%d\n", iter->id);
+
+    if (step != NULL) cg_generate_instructions(data, step);
+    else fputs("PUSHS int@1\n", out);
+    
+    fprintf(out, "POPS LF@$cg$for$step_%d\n", iter->id);
+
+    fprintf(out, "JUMPIFNEQ $cg$for_test_%d LF@$cg$for$step_%d int@0\n", id, iter->id);
+    fputs("EXIT int@40\n", out);
+
+    fprintf(out, "LABEL $cg$for_test_%d\n", id);
+    fprintf(out, "PUSHS LF@$cg$for$step_%d\n", iter->id);
+    fputs("PUSHS int@0\nLTS\nPUSHS bool@true\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_desc_%d\n", id);
+
+    // Ascending range: stop at i > end for to, i >= end for until.
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$end_%d\n", iter->id);
+    fputs(inclusive ? "GTS\nPUSHS bool@true\n" : "LTS\nPUSHS bool@false\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_done_%d\n", id);
+    fprintf(out, "JUMP $cg$for_body_%d\n", id);
+
+    // Descending range: stop at i < end for to, i <= end for until.
+    fprintf(out, "LABEL $cg$for_desc_%d\n", id);
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$end_%d\n", iter->id);
+    fputs(inclusive ? "LTS\nPUSHS bool@true\n" : "GTS\nPUSHS bool@false\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_done_%d\n", id);
+
+    fprintf(out, "LABEL $cg$for_body_%d\n", id);
+    for (size_t i = 0; i < guards->count; i++) {
+        cg_generate_instructions(data, guards->items[i]);
+        fputs("PUSHS bool@true\n", out);
+        fprintf(out, "JUMPIFNEQS $cg$for_next_%d\n", id);
+    }
+    cg_generate_statement(data, node->as.for_stmt.body);
+
+    fprintf(out, "LABEL $cg$for_next_%d\n", id);
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$step_%d\n", iter->id);
+    fputs("ADDS\n", out);
+    cg_format_lf(out, "POPS", iter);
+    fprintf(out, "JUMP $cg$for_test_%d\n", id);
+
+    fprintf(out, "LABEL $cg$for_done_%d\n", id);
+}
+
 void cg_generate_instructions(GeneratorData *data, const AstNode *node)
 {
     if (node == NULL) cg_fail(node, "Invalid node");
@@ -230,6 +304,7 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             case NODE_VAR_DEF:
             case NODE_ASSIGN:
             case NODE_WHILE:
+            case NODE_FOR:
                 cg_generate_statement(data, last);
                 fputs("PUSHS nil@nil\n", data->out);
                 break;
@@ -373,6 +448,10 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         break;
     }
 
+    case NODE_FOR:
+        cg_generate_for(data, node);
+        break;
+
     case NODE_RETURN: {
         const AstNode *value = node->as.ret.value;
         const AstNode *func = data->current_func;
@@ -421,8 +500,15 @@ static void cg_generate_function(GeneratorData *data, const AstNode *node)
     NodeList locals = cg_collect_locals(node);
 
     for (size_t i = 0; i < locals.count; i++) {
+        const AstNode *local = locals.items[i];
         SymData *sym = cg_get_local_symbol(locals.items[i]);
+
         cg_format_lf(data->out, "DEFVAR", sym);
+
+        if (local->kind == NODE_FOR) {
+            fprintf(data->out, "DEFVAR LF@$cg$for$end_%d\n", sym->id);
+            fprintf(data->out, "DEFVAR LF@$cg$for$step_%d\n", sym->id);
+        }
     }
 
     free(locals.items);
