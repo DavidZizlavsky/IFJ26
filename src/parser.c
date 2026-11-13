@@ -2,7 +2,8 @@
  * Project: IFJ26
  *
  * @file parser.c
- * @author Daniel Forman
+ * @author Daniel Forman (xlogin00)
+ * @brief Recursive descent parser for top-level declarations and statements.
  */
 
 #include "parser.h"
@@ -12,18 +13,31 @@
 #include <stdlib.h>
 #include <string.h>
 
+/** @brief Currently processed token fetched from the scanner. */
 static Token current_token;
 
+/**
+ * @brief Advances to the next token from the lexical analyzer.
+ */
 static void next_tok(void) {
     current_token = scanner_next();
 }
 
+/**
+ * @brief Skips any consecutive end-of-line (EOL) tokens.
+ */
 static void skip_eols(void) {
     while (current_token.type == TOKEN_EOL) {
         next_tok();
     }
 }
 
+/**
+ * @brief Consumes the current token if it matches the expected type.
+ *
+ * @param type Token type to check against the current token.
+ * @return true if the token matched and was consumed, false otherwise.
+ */
 static bool accept(TokenType type) {
     if (current_token.type == type) {
         next_tok();
@@ -32,6 +46,14 @@ static bool accept(TokenType type) {
     return false;
 }
 
+/**
+ * @brief Verifies that the current token matches the expected type and consumes it.
+ *
+ * Terminates the compiler with a syntax error if the token does not match.
+ *
+ * @param type Expected token type.
+ * @param msg Error description shown when the token does not match.
+ */
 static void expect(TokenType type, const char *msg) {
     if (current_token.type != type) {
         error_exit(ERR_SYNTAX, current_token.line, "Syntax error - expected: %s", msg);
@@ -39,6 +61,12 @@ static void expect(TokenType type, const char *msg) {
     next_tok();
 }
 
+/**
+ * @brief Checks for a valid statement terminator (EOL, semicolon, DEDENT, or EOF).
+ *
+ * Consumes EOL or semicolon tokens along with any trailing empty lines.
+ * Exits with a syntax error if no valid statement delimiter is present.
+ */
 static void expect_stmt_end(void) {
     if (current_token.type == TOKEN_EOL || current_token.type == TOKEN_SEMICOLON) {
         next_tok();
@@ -48,31 +76,15 @@ static void expect_stmt_end(void) {
     }
 }
 
-static AstNode *parse_stmt(void) {
-    switch (current_token.type) {
-        case TOKEN_KW_VAL:
-        case TOKEN_KW_VAR:
-            return parse_var_def();
-
-        case TOKEN_KW_IF:
-            return parse_if();
-
-        case TOKEN_KW_WHILE:
-            return parse_while();
-
-        case TOKEN_KW_RETURN:
-            return parse_return();
-
-        default: {
-            AstNode *expression = parse_expr();
-            expect_stmt_end();
-            return expression;
-        }
-    }
-}
-
+/* Forward declarations for mutually recursive parsing functions */
+static AstNode *parse_stmt(void);
 static AstNode *parse_block(void);
 
+/**
+ * @brief Parses a built-in data type keyword.
+ *
+ * @return Pointer to the corresponding Type structure.
+ */
 static Type *parse_type(void) {
     Type *parsed_type = NULL;
 
@@ -104,6 +116,14 @@ static Type *parse_type(void) {
     return parsed_type;
 }
 
+/**
+ * @brief Parses either an indented multi-line block or a single inline statement.
+ *
+ * If an EOL token is present, skips empty lines and parses an indented block;
+ * otherwise parses a single statement on the current line.
+ *
+ * @return Pointer to the parsed block or statement AST node.
+ */
 static AstNode *parse_block_or_stmt(void) {
     if (current_token.type == TOKEN_EOL) {
         skip_eols();
@@ -113,6 +133,11 @@ static AstNode *parse_block_or_stmt(void) {
     }
 }
 
+/**
+ * @brief Parses an indented block of statements enclosed between INDENT and DEDENT.
+ *
+ * @return Pointer to the newly allocated NODE_BLOCK AST node.
+ */
 static AstNode *parse_block(void) {
     int start_line = current_token.line;
     expect(TOKEN_INDENT, "indented block");
@@ -136,6 +161,13 @@ static AstNode *parse_block(void) {
     return block_node;
 }
 
+/**
+ * @brief Parses a variable or constant declaration (`var` or `val`).
+ *
+ * Handles optional explicit type annotation (`: Type`) and mandatory initialization (`= expr`).
+ *
+ * @return Pointer to the newly created NODE_VAR_DEF AST node.
+ */
 static AstNode *parse_var_def(void) {
     int var_line = current_token.line;
     bool is_mutable = (current_token.type == TOKEN_KW_VAR);
@@ -168,6 +200,11 @@ static AstNode *parse_var_def(void) {
     return var_node;
 }
 
+/**
+ * @brief Parses a conditional `if-then` statement with an optional `else` / `else if` branch.
+ *
+ * @return Pointer to the newly created NODE_IF AST node.
+ */
 static AstNode *parse_if(void) {
     int if_line = current_token.line;
     expect(TOKEN_KW_IF, "'if'");
@@ -199,6 +236,11 @@ static AstNode *parse_if(void) {
     return if_node;
 }
 
+/**
+ * @brief Parses a `while-do` loop statement.
+ *
+ * @return Pointer to the newly created NODE_WHILE AST node.
+ */
 static AstNode *parse_while(void) {
     int w_line = current_token.line;
     expect(TOKEN_KW_WHILE, "'while'");
@@ -218,6 +260,11 @@ static AstNode *parse_while(void) {
     return w_node;
 }
 
+/**
+ * @brief Parses a `return` statement with an optional return value expression.
+ *
+ * @return Pointer to the newly created NODE_RETURN AST node.
+ */
 static AstNode *parse_return(void) {
     int ret_line = current_token.line;
     expect(TOKEN_KW_RETURN, "'return'");
@@ -238,6 +285,14 @@ static AstNode *parse_return(void) {
     return r_node;
 }
 
+/**
+ * @brief Dispatches and parses a single statement inside a function or block.
+ *
+ * Distinguishes between variable definitions, control flow (`if`, `while`, `return`),
+ * variable assignments (using 1-token lookahead via `scanner_peek()`), and standalone expressions.
+ *
+ * @return Pointer to the parsed statement AST node.
+ */
 static AstNode *parse_stmt(void) {
     switch (current_token.type) {
         case TOKEN_KW_VAL:
@@ -285,6 +340,11 @@ static AstNode *parse_stmt(void) {
     }
 }
 
+/**
+ * @brief Parses a single function parameter in the form `name : Type`.
+ *
+ * @return Pointer to the newly created NODE_PARAM AST node.
+ */
 static AstNode *parse_param(void) {
     int param_line = current_token.line;
     if (current_token.type != TOKEN_ID) {
@@ -308,6 +368,15 @@ static AstNode *parse_param(void) {
     return p_node;
 }
 
+/**
+ * @brief Parses a function definition starting with `def`.
+ *
+ * Parses the function identifier, parameter list, optional return type annotation,
+ * and the function body.
+ *
+ * @param is_main Indicates whether the function is preceded by the `@main` annotation.
+ * @return Pointer to the newly created NODE_FUNC_DEF AST node.
+ */
 static AstNode *parse_func_def(bool is_main) {
     int def_line = current_token.line;
     expect(TOKEN_KW_DEF, "'def'");
@@ -361,6 +430,14 @@ static AstNode *parse_func_def(bool is_main) {
     return func_node;
 }
 
+/**
+ * @brief Main entry point of the syntax analyzer.
+ *
+ * Initializes the first token, skips leading imports, and parses all top-level
+ * function definitions until EOF is reached. Call this function after `scanner_init()`.
+ *
+ * @return Pointer to the root NODE_PROGRAM AST node representing the entire source file.
+ */
 AstNode *parse_program(void) {
     next_tok();
     skip_eols();
