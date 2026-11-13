@@ -115,6 +115,40 @@ static void test_null_args(void)
     symtable_free(t);
 }
 
+/* Shadowing in nested block and visibility after leaving it */
+static void test_scopes(void)
+{
+    ScopeStack *s = scope_init();
+    SymData d = {0};
+
+    CHECK(!scope_insert(s, "x", &d));
+    CHECK(scope_push(s));
+
+    d.type = type_basic(TYPE_INT);
+    CHECK(scope_insert(s, "x", &d));
+    CHECK(!scope_insert(s, "x", &d));
+    SymData *outer = scope_find(s, "x");
+    CHECK(outer != NULL);
+
+    CHECK(scope_push(s));
+    CHECK(scope_find_current(s, "x") == NULL);
+    CHECK(scope_find(s, "x") == outer);
+
+    d.type = type_basic(TYPE_STRING);
+    CHECK(scope_insert(s, "x", &d));
+    SymData *inner = scope_find(s, "x");
+    CHECK(inner != outer);
+    CHECK(inner->id != outer->id);
+    CHECK(scope_insert(s, "y", &d));
+
+    scope_pop(s);
+    CHECK(scope_find(s, "x") == outer);
+    CHECK(scope_find(s, "y") == NULL);
+    CHECK(inner->type->kind == TYPE_STRING);
+
+    scope_free(s);
+}
+
 int main(void)
 {
     test_empty();
@@ -123,5 +157,6 @@ int main(void)
     test_name_is_copied();
     test_many_items();
     test_null_args();
+    test_scopes();
     return TEST_RESULT();
 }

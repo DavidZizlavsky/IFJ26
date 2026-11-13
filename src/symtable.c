@@ -18,7 +18,7 @@
 #include "dynstr.h"
 
 /*
- * Its appropriate dimensioning size of mapping field TRP, so it is even to prime number
+ * Its appropriate dimensioning size of mapping field TRP, so if is even to prime number
  * then any step allows going through all elements of the mapping array (Max+1).
  */
 #define SYMTABLE_SIZE 17
@@ -47,6 +47,28 @@ struct SymTable
     SymData **table; /* mapping space (<0..Max>) */
     size_t size;     /* Max+1 - size of the mapping array */
     size_t count;    /* Nakt - current number of stored elements */
+};
+
+/*
+ * Dynamic structure for one block of the program (B0, B1, B2 (inspired by IFJ 5. lect.)).
+ * connected via pointers so we can search from top of the stack down to main block B0.
+ */
+typedef struct Scope
+{
+    SymTable *table;
+    struct Scope *parent; /* pointer to outer block (B1 -> B0), NULL == main block B0 */
+    struct Scope *next;   /* pointer to next block in permanent memory so it can be freed */
+} Scope;
+
+/*
+ * Stack structure of symbol tables viz IAL lectures.
+ * When leaving a block (by Pop), the block is removed from active stack (top),
+ * but stays in permanent memory for code generation. After that we can free them at once
+ */
+struct ScopeStack
+{
+    Scope *top; /* top of active stack (Top)*/
+    Scope *all; /* list of all created blocks in permanent memory (even closed ones) */
 };
 
 /*
@@ -238,4 +260,147 @@ void symtable_free(SymTable *table)
     }
     free(table->table);
     free(table);
+}
+
+/*
+ * InitStack - creates empty stack of symbol tables (TS-zasobnik).
+ * No block (B0, B1...) is opened at the start => top is NULL.
+ */
+ScopeStack *scope_init(void)
+{
+    ScopeStack *stack = malloc(sizeof(ScopeStack));
+    if (!stack)
+    {
+        return NULL;
+    }
+
+    stack->top = NULL;
+    stack->all = NULL;
+    return stack;
+}
+
+/*
+ * Entering a new block (Push):
+ * Creates new block with its own TRP table and puts it on top of TS-stack.
+ * it also links to 'all' list so symbols stay in permanent memory after Pop.
+ * inspired by IAL 1. homework
+ */
+bool scope_push(ScopeStack *stack)
+{
+    if (!stack)
+    {
+        return false;
+    }
+
+    Scope *new_scope = malloc(sizeof(Scope));
+    if (!new_scope)
+    {
+        return false;
+    }
+
+    new_scope->table = symtable_init();
+    if (!new_scope->table)
+    {
+        free(new_scope);
+        return false;
+    }
+
+    /* push new block to top of active stack (parent -> outer block) */
+    new_scope->parent = stack->top;
+    stack->top = new_scope;
+
+    /* add to permanent memory list (for codegen and later freeing) */
+    new_scope->next = stack->all;
+    stack->all = new_scope;
+
+    return true;
+}
+
+/*
+ * Leaving a block (Pop) - outer block becomes the new top of TS-stack.
+ * Closed block B2 is not freed here, it stays in permanent memory
+ */
+void scope_pop(ScopeStack *stack)
+{
+    if (!stack|| !stack->top)
+    {
+        return; /* empty stack = Pop has no effect */
+    }
+    stack->top = stack->top->parent;
+}
+
+/*
+ * Inserts symbol into the current block on top of TS-stack.
+ * Returns false if it didnt open block or when symbol is already in that block.
+ */
+bool scope_insert(ScopeStack *stack, const char *name, SymData *data)
+{
+    if (!stack || !stack->top)
+    {
+        return false;
+    }
+    return symtable_insert(stack->top->table, name, data);
+}
+
+/*
+ * Searches only in the current block on top of TS-stack (Top).
+ * Used for checking if variable is redefined in the same block.
+ */
+SymData *scope_find_current(ScopeStack *stack, const char *name)
+{
+    if (!stack || !stack->top)
+    {
+        return NULL;
+    }
+
+    SymTable *current_table = stack->top->table;
+    return symtable_find(current_table, name);
+}
+
+/*
+ * Searching in symbol table (from top of stack down to main block as shown in IFJ 5. lecture)
+ * Searches TS-stack from the top block down to the bottom (main block B0).
+ */
+SymData *scope_find(ScopeStack *stack, const char *name)
+{
+    if (!stack)
+    {
+        return NULL;
+    }
+
+    Scope *curr = stack->top;
+    while (curr != NULL)
+    {
+        SymData *data = symtable_find(curr->table, name);
+        if (data != NULL)
+        {
+            return data; /* found in current or outer block */
+        }
+        curr = curr->parent;
+    }
+
+    return NULL;
+}
+
+/*
+ * frees all symbol tables from permanent memory and the stack itself.
+ * taken from lectures
+ */
+void scope_free(ScopeStack *stack)
+{
+    if (!stack)
+    {
+        return;
+    }
+
+    Scope *tmp;
+    while (stack->all != NULL)
+    {
+        tmp = stack->all;
+        stack->all = stack->all->next;
+        symtable_free(tmp->table);
+        free(tmp);
+    }
+
+    free(stack);
 }
