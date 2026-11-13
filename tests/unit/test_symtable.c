@@ -4,7 +4,7 @@
  * @file test_symtable.c
  * @brief Unit tests for symbol table
  *
- * AI: Claude (Anthropic), prompt: "Napiš unit testy pro symtable podle test_dynstr.c"
+ * AI: Claude (Anthropic), prompt: "Jak si udělat testovací rozhraní pro symtable"
  */
 
 #include <stdio.h>
@@ -41,6 +41,8 @@ static void test_insert_find(void)
     CHECK(foo != NULL);
     CHECK(foo->is_function);
     CHECK(foo->type->kind == TYPE_STRING);
+
+    CHECK(x->id != foo->id);
 
     CHECK(symtable_find(t, "y") == NULL);
     CHECK(symtable_find(t, "fo") == NULL);

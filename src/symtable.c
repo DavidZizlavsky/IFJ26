@@ -37,6 +37,10 @@
  */
 #define SYMTABLE_MAX_FILL 0.6
 
+
+/* Unique id for symbol. to prevent collision */
+static int symtable_next_id = 0;
+
 /* Table with scattered elements (TRP) implemented as a circular array */
 struct SymTable
 {
@@ -205,6 +209,7 @@ bool symtable_insert(SymTable *table, const char *name, SymData *data)
         return false;
     }
     *item = *data;
+    item->id = symtable_next_id++;
     item->name = str_dup(name);
     if (!item->name)
     {
