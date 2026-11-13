@@ -47,6 +47,25 @@ static bool accept(TokenType type) {
 }
 
 /**
+ * @brief Consumes the current token if it is an identifier matching a contextual keyword.
+ *
+ * Used for Scala contextual keywords in the CONTROL extension (`to`, `until`, `by`)
+ * that are tokenized as standard `TOKEN_ID` tokens.
+ *
+ * @param kw Expected string literal of the contextual keyword.
+ * @return true if matched and consumed, false otherwise.
+ */
+static bool accept_contextual_kw(const char *kw) {
+    if (current_token.type == TOKEN_ID && current_token.value.s != NULL &&
+        strcmp(current_token.value.s, kw) == 0) {
+        free(current_token.value.s);
+        next_tok();
+        return true;
+    }
+    return false;
+}
+
+/**
  * @brief Verifies that the current token matches the expected type and consumes it.
  *
  * Terminates the compiler with a syntax error if the token does not match.
@@ -261,6 +280,71 @@ static AstNode *parse_while(void) {
 }
 
 /**
+ * @brief Parses a `for` loop statement (CONTROL extension).
+ *
+ * Handles range iteration (`to` / `until`), optional step (`by`), and `if` guards.
+ *
+ * @return Pointer to the newly created NODE_FOR AST node.
+ */
+static AstNode *parse_for(void) {
+    int f_line = current_token.line;
+    expect(TOKEN_KW_FOR, "'for'");
+
+    if (current_token.type != TOKEN_ID) {
+        error_exit(ERR_SYNTAX, current_token.line, "Loop variable name expected");
+    }
+    char *iter_name = current_token.value.s;
+    next_tok();
+
+    expect(TOKEN_ARROW_LEFT, "'<-' in for loop");
+
+    AstNode *from_expr = parse_expr();
+
+    bool inclusive_flag = true;
+    if (accept_contextual_kw("to")) {
+        inclusive_flag = true;
+    } else if (accept_contextual_kw("until")) {
+        inclusive_flag = false;
+    } else {
+        error_exit(ERR_SYNTAX, current_token.line, "Expected 'to' or 'until' in for loop");
+    }
+
+    AstNode *to_expr = parse_expr();
+
+    AstNode *step_expr = NULL;
+    if (accept_contextual_kw("by")) {
+        step_expr = parse_expr();
+    }
+
+    AstNode *f_node = ast_new(NODE_FOR, f_line);
+    if (!f_node) {
+        error_exit(ERR_INTERNAL, f_line, "Malloc failed");
+    }
+    nodelist_init(&f_node->as.for_stmt.guards);
+
+    while (accept(TOKEN_KW_IF)) {
+        AstNode *guard_cond = parse_expr();
+        if (!nodelist_push(&f_node->as.for_stmt.guards, guard_cond)) {
+            error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
+        }
+    }
+
+    expect(TOKEN_KW_DO, "'do' in for loop");
+    AstNode *f_body = parse_block_or_stmt();
+
+    f_node->as.for_stmt.iter_name = iter_name;
+    f_node->as.for_stmt.iterable = NULL;
+    f_node->as.for_stmt.from = from_expr;
+    f_node->as.for_stmt.to = to_expr;
+    f_node->as.for_stmt.step = step_expr;
+    f_node->as.for_stmt.inclusive = inclusive_flag;
+    f_node->as.for_stmt.body = f_body;
+    f_node->as.for_stmt.sym = NULL;
+
+    return f_node;
+}
+
+/**
  * @brief Parses a `return` statement with an optional return value expression.
  *
  * @return Pointer to the newly created NODE_RETURN AST node.
@@ -288,7 +372,7 @@ static AstNode *parse_return(void) {
 /**
  * @brief Dispatches and parses a single statement inside a function or block.
  *
- * Distinguishes between variable definitions, control flow (`if`, `while`, `return`),
+ * Distinguishes between variable definitions, control flow (`if`, `while`, `for`, `return`),
  * variable assignments (using 1-token lookahead via `scanner_peek()`), and standalone expressions.
  *
  * @return Pointer to the parsed statement AST node.
@@ -304,6 +388,9 @@ static AstNode *parse_stmt(void) {
 
         case TOKEN_KW_WHILE:
             return parse_while();
+
+        case TOKEN_KW_FOR:
+            return parse_for();
 
         case TOKEN_KW_RETURN:
             return parse_return();
