@@ -36,6 +36,8 @@ typedef enum {
     NODE_IF,
     NODE_WHILE,
     NODE_FOR,
+    NODE_BREAK,
+    NODE_CONTINUE,
     NODE_RETURN,
     NODE_BLOCK,
     NODE_PARAM,
@@ -174,4 +176,4 @@ void ast_free(AstNode *n);
 
 void ast_print(const AstNode *n, FILE *out);
 
-#endif // AST_H
+#endif
