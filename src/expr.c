@@ -55,5 +55,6 @@ typedef struct {
 } StackItem;
 
 AstNode *parse_expr(void) {
+    (void)get_prec_index;
     return NULL;
 }
