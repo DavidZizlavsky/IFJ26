@@ -99,11 +99,37 @@ const char *cg_get_call_name(const AstNode *node);
 const Type *cg_call_signature(const AstNode *node);
 
 /**
+ * @brief Generates instructions for VALMEM expansion.
+ *
+ * Supported members:
+ * - toString: Any -> String
+ * - toInt: Double -> Int
+ * - floor: Double -> Double
+ * - length: String -> Int
+ *
+ * @param data the generator data
+ * @param node the AST node
+ */
+void cg_generate_member(GeneratorData *data, const AstNode *node);
+
+
+/**
+ * @brief Collects parameters, local definitions and for iterators.
+ *
+ * @param function the function definition
+ * @return List of borrowed AST nodes. A NODE_FOR entry represents its iterator.
+ *         Release the items array with free() after use.
+ * 
+ * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
+ */
+NodeList cg_collect_locals(const AstNode *node); 
+
+/**
  * @brief Generates built-in functions.
  * 
  * @param data the generator data
  * 
- * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr based on the IFJcode26 specifications."
+ * AI: ChatGPT, prompt "Generate functions: readLine, readInt, readDouble, readBoolean, toInt, strLength, toStr, chr, ord, subStr, floor based on the IFJcode26 specifications."
  */
 void cg_generate_built_in_functions(GeneratorData *data);
 

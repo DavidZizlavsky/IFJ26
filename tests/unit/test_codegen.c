@@ -1027,6 +1027,82 @@ static void test_implicit_unit_function(void) {
     }
 }
 
+
+/**
+ * @brief Tests VALMEM member access and chaining.
+ */
+static void test_valmem(void)
+{
+    // "Hello".length -> Int
+    AstNode text = string_lit("Hello");
+
+    AstNode length = {0};
+    length.kind = NODE_MEMBER;
+    length.type = type_basic(TYPE_INT);
+    length.as.member.target = &text;
+    length.as.member.member_name = "length";
+
+    expect_code(EMIT_EXPRESSION, &length,
+        "PUSHS string@Hello\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $strLength\n");
+
+    // (-2.5).floor -> Double
+    AstNode number = double_lit(-2.5);
+
+    AstNode floor_node = {0};
+    floor_node.kind = NODE_MEMBER;
+    floor_node.type = type_basic(TYPE_DOUBLE);
+    floor_node.as.member.target = &number;
+    floor_node.as.member.member_name = "floor";
+
+    expect_code(EMIT_EXPRESSION, &floor_node,
+        "PUSHS float@-0x1.4p+1\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $cg$floor\n");
+
+    // (-2.5).floor.toInt -> Int
+    AstNode to_int = {0};
+    to_int.kind = NODE_MEMBER;
+    to_int.type = type_basic(TYPE_INT);
+    to_int.as.member.target = &floor_node;
+    to_int.as.member.member_name = "toInt";
+
+    expect_code(EMIT_EXPRESSION, &to_int,
+        "PUSHS float@-0x1.4p+1\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $cg$floor\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $toInt\n");
+
+    // "Hello".length.toString -> String
+    AstNode to_string = {0};
+    to_string.kind = NODE_MEMBER;
+    to_string.type = type_basic(TYPE_STRING);
+    to_string.as.member.target = &length;
+    to_string.as.member.member_name = "toString";
+
+    expect_code(EMIT_EXPRESSION, &to_string,
+        "PUSHS string@Hello\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $strLength\n"
+        "CREATEFRAME\n"
+        "DEFVAR TF@$cg_arg_0\n"
+        "POPS TF@$cg_arg_0\n"
+        "CALL $toStr\n");
+}
+
+
 int main(void) {
     test_literals();
     test_strings();
@@ -1047,5 +1123,6 @@ int main(void) {
     test_builtin_calls();
     test_int_to_double_more_cases();
     test_implicit_unit_function();
+    test_valmem();
     return TEST_RESULT();
 }

@@ -218,7 +218,6 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             fputs("PUSHS nil@nil\n", data->out);
             break;
         }
-
         
         //Generate statements for all block items but not for the last one
         for (size_t i = 0; i < count - 1; i++) {
@@ -288,6 +287,10 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         fprintf(data->out, "CALL $%s\n", cg_get_call_name(node));
         break;
     }
+
+    case NODE_MEMBER:
+        cg_generate_member(data, node);
+        break;
     
     default: cg_fail(node, "This expression is not implemented yet.");
     }
@@ -408,6 +411,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
     case NODE_VAR:
     case NODE_UNOP:
     case NODE_BINOP:
+    case NODE_MEMBER:
         cg_generate_instructions(data, node);
         fputs("POPS GF@$cg_discard\n", data->out);
         break;
