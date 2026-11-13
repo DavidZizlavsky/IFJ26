@@ -212,6 +212,10 @@ static void cg_collect_local_node(NodeList *locals, AstNode *node)
 
     case NODE_FOR:
         cg_collect_local_node(locals, node->as.for_stmt.iterable);
+        cg_collect_local_node(locals, node->as.for_stmt.from);
+        cg_collect_local_node(locals, node->as.for_stmt.to);
+        cg_collect_local_node(locals, node->as.for_stmt.step);
+        cg_collect_local_list(locals, &node->as.for_stmt.guards);
         cg_collect_local_node(locals, node->as.for_stmt.body);
         break;
 

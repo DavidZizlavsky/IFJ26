@@ -1127,6 +1127,107 @@ static void test_valmem(void)
         "CALL $toStr\n");
 }
 
+static void test_for(void)
+{
+    SymData iter_sym = { .name = "i", .type = type_basic(TYPE_INT), .id = 11 };
+    AstNode iter = var(&iter_sym);
+    AstNode from = int_lit(5);
+    AstNode to = int_lit(1);
+    AstNode step = int_lit(-2);
+    AstNode skipped = int_lit(3);
+    AstNode guard = binop(TOKEN_NOT_EQUAL, &iter, &skipped, TYPE_BOOL);
+    AstNode *guards[] = { &guard };
+    AstNode *print_args[1];
+    AstNode body = print_call(&iter, print_args);
+
+    AstNode loop = {
+        .kind = NODE_FOR,
+        .type = type_basic(TYPE_UNIT),
+        .as.for_stmt = {
+            .iter_name = "i",
+            .from = &from,
+            .to = &to,
+            .step = &step,
+            .inclusive = true,
+            .guards = { .items = guards, .count = 1 },
+            .body = &body,
+            .sym = &iter_sym,
+        },
+    };
+
+    AstNode function = {
+        .kind = NODE_FUNC_DEF,
+        .as.func = {
+            .name = "run",
+            .is_main = true,
+            .ret_explicit = true,
+            .ret_type = type_basic(TYPE_UNIT),
+            .body = &loop,
+        },
+    };
+
+    AstNode *functions[] = { &function };
+    AstNode program = {
+        .kind = NODE_PROGRAM,
+        .as.program = { .items = functions, .count = 1 },
+    };
+
+    // for i <- 5 to 1 by -2, with a guard that skips 3.
+    char *out = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (out == NULL) return;
+
+    CHECK(strstr(out, "LABEL $run\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$i_11\n"
+        "DEFVAR LF@$cg$for$end_11\n"
+        "DEFVAR LF@$cg$for$step_11\n"
+        "PUSHS int@5\nPOPS LF@$cg$i_11\n"
+        "PUSHS int@1\nPOPS LF@$cg$for$end_11\n"
+        "PUSHS int@-2\nPOPS LF@$cg$for$step_11\n"
+        "JUMPIFNEQ $cg$for_test_0 LF@$cg$for$step_11 int@0\n"
+        "EXIT int@40\n"
+        "LABEL $cg$for_test_0\n") != NULL);
+
+    CHECK(strstr(out, "PUSHS LF@$cg$for$step_11\n"
+        "PUSHS int@0\nLTS\nPUSHS bool@true\n"
+        "JUMPIFEQS $cg$for_desc_0\n") != NULL);
+
+    CHECK(strstr(out, "LABEL $cg$for_desc_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$end_11\n"
+        "LTS\nPUSHS bool@true\nJUMPIFEQS $cg$for_done_0\n") != NULL);
+
+    CHECK(strstr(out, "LABEL $cg$for_body_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS int@3\nEQS\nNOTS\n"
+        "PUSHS bool@true\nJUMPIFNEQS $cg$for_next_0\n"
+        "PUSHS LF@$cg$i_11\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n"
+        "LABEL $cg$for_next_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$step_11\n"
+        "ADDS\nPOPS LF@$cg$i_11\nJUMP $cg$for_test_0\n"
+        "LABEL $cg$for_done_0\n") != NULL);
+
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$i_11\n") == 1);
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$for$end_11\n") == 1);
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$for$step_11\n") == 1);
+    free(out);
+
+    // for i <- 0 until 3, using the default step.
+    from.as.i = 0;
+    to.as.i = 3;
+    loop.as.for_stmt.step = NULL;
+    loop.as.for_stmt.inclusive = false;
+    loop.as.for_stmt.guards = (NodeList){0};
+
+    out = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (out == NULL) return;
+
+    CHECK(strstr(out, "PUSHS int@3\nPOPS LF@$cg$for$end_11\n"
+        "PUSHS int@1\nPOPS LF@$cg$for$step_11\n") != NULL);
+
+    CHECK(strstr(out, "JUMPIFEQS $cg$for_desc_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$end_11\n"
+        "LTS\nPUSHS bool@false\nJUMPIFEQS $cg$for_done_0\n") != NULL);
+    free(out);
+}
+
 
 int main(void) {
     test_literals();
@@ -1149,5 +1250,6 @@ int main(void) {
     test_int_to_double_more_cases();
     test_implicit_unit_function();
     test_valmem();
+    test_for();
     return TEST_RESULT();
 }
