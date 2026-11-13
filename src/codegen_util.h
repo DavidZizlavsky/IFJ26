@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include "codegen.h"
+#include "symtable.h"
 #include "ast.h"
 
 /**
@@ -122,7 +123,24 @@ void cg_generate_member(GeneratorData *data, const AstNode *node);
  * 
  * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
  */
-NodeList cg_collect_locals(const AstNode *node); 
+NodeList cg_collect_locals(const AstNode *node);
+
+/**
+ * @brief Returns the resolved symbol of a local declaration or use.
+ * 
+ * @param node the AST node
+ * @return symdata for the given node 
+ */
+SymData *cg_get_local_symbol(const AstNode *node);
+
+/**
+ * @brief Generates instruction based on the paramater that is modifying local var.
+ * 
+ * @param out the output file
+ * @param instr the instruction
+ * @param sym the sym data of the variable
+ */
+void cg_format_lf(FILE *out, const char *instr, SymData *sym);
 
 /**
  * @brief Generates built-in functions.

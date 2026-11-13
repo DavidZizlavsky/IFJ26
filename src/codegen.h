@@ -11,9 +11,9 @@
 #define CODEGEN_H
 
 #include <stdio.h>
-#include <stdbool.h>
 
-typedef struct AstNode AstNode;
+#include "ast.h"
+
 
 typedef struct {
     FILE *out; //Output file for generated IFJcode26
