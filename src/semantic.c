@@ -22,12 +22,147 @@
 static ScopeStack *scopes = NULL;
 
 /*
- * Pass 1: register built-in functions, user functions, check @main
+ * Inserts one user function (into B0 main block)
+ * Stores number and types of parameters + return type. (inspired ny IFJ 5. lect.)
+ */
+static void register_function(AstNode *func)
+{
+    const char *name = func->as.func.name;
+
+    /* function overload is not allowed (redefinition = error 4) */
+    if (scope_find_current(scopes, name) != NULL)
+    {
+        error_exit(ERR_SEM_REDEF, func->line, "function '%s' is already defined", name);
+    }
+    /* get count and types of formal params from header of the function */
+    size_t param_count = func->as.func.params.count;
+    Type **param_types = NULL;
+
+    if (param_count > 0)
+    {
+        param_types = malloc(param_count * sizeof(Type *));
+        if (!param_types)
+        {
+            error_exit(ERR_INTERNAL, func->line, "out of memory");
+        }
+
+        for (size_t i = 0; i < param_count; i++)
+        {
+            AstNode *param_node = func->as.func.params.items[i];
+            param_types[i] = param_node->as.param.type;
+        }
+    }
+
+    /* if return type isn´t in header, it will deduce it in pass 2 */
+    Type *ret_type = func->as.func.ret_type;
+    if (ret_type == NULL)
+    {
+        ret_type = type_basic(TYPE_UNKNOWN);
+    }
+
+    Type *fn_type = type_func(param_types, (int)param_count, ret_type);
+    free(param_types);
+    if (!fn_type)
+    {
+        error_exit(ERR_INTERNAL, func->line, "out of memory");
+    }
+
+    /*symbol data for TS */
+    SymData data;
+    memset(&data, 0, sizeof(SymData));
+    data.is_function = true;
+    data.type = fn_type;
+    data.defined = true;
+    data.is_mutable = false;
+
+    if (!scope_insert(scopes, name, &data))
+    {
+        error_exit(ERR_INTERNAL, func->line, "out of memory");
+    }
+
+    /*pointer to TS item is saved in ASt node */
+    func->as.func.sym = scope_find_current(scopes, name);
+}
+
+/*
+ * Inserts one built-in function into main block (B0).
+ * Stores count and types of params (max 3 if sub string) and return type.
+ */
+static void register_builtin(const char *name, TypeKind ret, int param_count, const TypeKind *kinds)
+{
+    Type *param_types[3]; /* subStr has max 3 params */
+
+    for (int i = 0; i < param_count; i++)
+    {
+        param_types[i] = type_basic(kinds[i]);
+    }
+
+    Type *ret_type = type_basic(ret);
+    Type *fn_type = type_func(param_types, param_count, ret_type);
+    if (!fn_type)
+    {
+        error_exit(ERR_INTERNAL, 0, "out of memory");
+    }
+
+    SymData data;
+    memset(&data, 0, sizeof(SymData));
+    data.is_function = true;
+    data.type = fn_type;
+    data.defined = true;
+    data.is_mutable = false;
+
+    if (!scope_insert(scopes, name, &data))
+    {
+        error_exit(ERR_INTERNAL, 0, "out of memory");
+    }
+}
+
+/*
+ * Built-in functions (specification of IFJ).
+ * TYPE_UNKNOWN is used for type 'Any' (print and toStr).
+ */
+static void register_builtins(void)
+{
+    /* Inp/Outp and conversion functions */
+    TypeKind p_any[] = {TYPE_UNKNOWN};
+    register_builtin("print", TYPE_UNIT, 1, p_any);
+    register_builtin("readLine", TYPE_STRING, 0, NULL);
+    register_builtin("readInt", TYPE_INT, 0, NULL);
+    register_builtin("readDouble", TYPE_DOUBLE, 0, NULL);
+    register_builtin("toStr", TYPE_STRING, 1, p_any);
+
+    TypeKind p_dbl[] = {TYPE_DOUBLE};
+    register_builtin("toInt", TYPE_INT, 1, p_dbl);
+
+    /* String functions */
+    TypeKind p_str[] = {TYPE_STRING};
+    register_builtin("strLength", TYPE_INT, 1, p_str);
+
+    TypeKind p_substr[] = {TYPE_STRING, TYPE_INT, TYPE_INT};
+    register_builtin("subStr", TYPE_STRING, 3, p_substr);
+
+    TypeKind p_ord[] = {TYPE_STRING, TYPE_INT};
+    register_builtin("ord", TYPE_INT, 2, p_ord);
+
+    TypeKind p_chr[] = {TYPE_INT};
+    register_builtin("chr", TYPE_STRING, 1, p_chr);
+}
+
+/*
+ * Pass 1: registering all function to main block for calling them
+ * before their definition (also for recursion)
  */
 void semantic_pass_register_funcs(AstNode *program)
 {
-    /* !! dodělat pass 1 !! */
-    (void)program;
+    /* insert built-in functions into B0 first (so user cant redefine them) */
+    register_builtins();
+    size_t func_count = program->as.program.count;
+
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = program->as.program.items[i];
+        register_function(item);
+    }
 }
 
 /*
