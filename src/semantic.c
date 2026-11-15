@@ -221,10 +221,83 @@ void semantic_pass_infer_types(AstNode *program)
 /* Function whose body is being checked right now */
 static AstNode *current_func = NULL;
 
-/* Checks one statement - dodělat */
+/*
+ * Sem. action for identifier in expression (E -> id => E.type := id.type).
+ * Finds the variable or function (LAMBDAS EXT.), links the node to its symbol and returns its type.
+ */
+static Type *check_var(AstNode *node)
+{
+    const char *var_name = node->as.var.name;
+
+    /* search from current block down to main block B0 */
+    SymData *sym = scope_find(scopes, var_name);
+    if (sym == NULL)
+    {
+        /* identifier not found in any block => error 3 */
+        error_exit(ERR_SEM_UNDEF, node->line, "'%s' is not defined", var_name);
+    }
+
+    node->as.var.sym = sym;
+    return sym->type;
+}
+
+/*
+ * Type checking of expressions (synthetic attribute = E.type in AST).
+ * After finding type of an expression it saves it into node.
+ */
+static Type *check_expr(AstNode *node)
+{
+    if (!node)
+    {
+        return NULL;
+    }
+
+    Type *expr_type = NULL;
+
+    switch (node->kind)
+    {
+    case NODE_INT_LIT:
+        expr_type = type_basic(TYPE_INT);
+        break;
+    case NODE_DOUBLE_LIT:
+        expr_type = type_basic(TYPE_DOUBLE);
+        break;
+    case NODE_STRING_LIT:
+        expr_type = type_basic(TYPE_STRING);
+        break;
+    case NODE_UNIT_LIT:
+        expr_type = type_basic(TYPE_UNIT);
+        break;
+    case NODE_VAR:
+        expr_type = check_var(node);
+        break;
+    default:
+        error_exit(ERR_INTERNAL, node->line, "unknown expression node");
+    }
+
+    node->type = expr_type;
+    return expr_type;
+}
+
+/*
+ * Checks one statement in a block.
+ * Include single expressions such as last lines of functions as valid statement.
+ */
 static void check_stmt(AstNode *node)
 {
-    (void)node;
+    if (!node)
+    {
+        return;
+    }
+
+    switch (node->kind)
+    {
+    /* ! dodělat : add var declarations, assignment, if, while, return !! */
+    default:
+        /* single expression = statement */
+        check_expr(node);
+        break;
+    }
 }
 
 /*
