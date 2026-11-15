@@ -149,6 +149,48 @@ static void register_builtins(void)
 }
 
 /*
+ * Checks entry function @main rules (from ifj specification):
+ * - just one @main function in the program (missing = error 3, multiple = error 4)
+ * - no parameters (error 5), ret type must be Unit (error 6)
+ */
+static void check_main(AstNode *program)
+{
+    AstNode *main_func = NULL;
+    size_t func_count = program->as.program.count;
+
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = program->as.program.items[i];
+
+        if (item->as.func.is_main)
+        {
+            if (main_func != NULL)
+            {
+                error_exit(ERR_SEM_REDEF, item->line, "more than one @main function");
+            }
+            main_func = item;
+        }
+    }
+
+    if (main_func == NULL)
+    {
+        error_exit(ERR_SEM_UNDEF, 0, "missing @main function");
+    }
+
+    if (main_func->as.func.params.count > 0)
+    {
+        error_exit(ERR_SEM_ARGS, main_func->line, "@main function cannot have parameters");
+    }
+
+    /* if ret type is explicitly specified in header => must be Unit */
+    Type *ret_type = main_func->as.func.ret_type;
+    if (ret_type != NULL && ret_type->kind != TYPE_UNIT)
+    {
+        error_exit(ERR_SEM_TYPE, main_func->line, "@main function must return Unit");
+    }
+}
+
+/*
  * Pass 1: registering all function to main block for calling them
  * before their definition (also for recursion)
  */
@@ -163,6 +205,8 @@ void semantic_pass_register_funcs(AstNode *program)
         AstNode *item = program->as.program.items[i];
         register_function(item);
     }
+
+    check_main(program);
 }
 
 /*
