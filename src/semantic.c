@@ -254,15 +254,31 @@ static void check_body_stmts(AstNode *body)
 }
 
 /*
+ * Enter new nested block (B2,... when  if / while), check its statements
+ * and leaves the block (Pop).
+ */
+static void check_block(AstNode *body)
+{
+    if (!scope_push(scopes))
+    {
+        error_exit(ERR_INTERNAL, body->line, "out of memory");
+    }
+
+    check_body_stmts(body);
+
+    scope_pop(scopes);
+}
+
+/*
  * Checks function definition (via B1 on TS stack):
  * - inserts formal params as immutable local variables (bcs of IFJ26 spec 2.3)
- * - checks statements in body of the function (check_body_stmts)
+ * - checks function body in its own nested block B2 (for shadowing params)
  */
 static void check_function(AstNode *func)
 {
     current_func = func;
 
-    /* enter B1 for function params and local variables */
+    /* open block B1 for function parameters */
     if (!scope_push(scopes))
     {
         error_exit(ERR_INTERNAL, func->line, "out of memory");
@@ -280,7 +296,7 @@ static void check_function(AstNode *func)
             error_exit(ERR_SEM_REDEF, param_node->line, "parameter '%s' is already defined", param_name);
         }
 
-        /* symbol data for TS (params act as 'val' => is_mutable = false) */
+        /* symbol data for TS (params act as values => is_mutable = false) */
         SymData data;
         memset(&data, 0, sizeof(SymData));
         data.is_function = false;
@@ -296,8 +312,8 @@ static void check_function(AstNode *func)
         param_node->as.param.sym = scope_find_current(scopes, param_name);
     }
 
-    /* checks body of the function in the same scope B1 as params */
-    check_body_stmts(func->as.func.body);
+    /* check function body in nested block B2 */
+    check_block(func->as.func.body);
 
     /* leaves block B1 (has to stay in permanent memory for code generation) */
     scope_pop(scopes);
