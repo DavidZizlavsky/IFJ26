@@ -242,6 +242,117 @@ static Type *check_var(AstNode *node)
 }
 
 /*
+ * Declared later in code, but initialization is needed beforehand
+ * because of mutual recursion with checks unop and binop.
+ */
+static Type *check_expr(AstNode *node);
+
+/* checks if type is number (Int or Double) */
+static bool is_number(const Type *t)
+{
+    if (!t)
+    {
+        return false;
+    }
+    return t->kind == TYPE_INT || t->kind == TYPE_DOUBLE;
+}
+
+/*
+ * Check type of unary operators (+, -).
+ * Operand must be number, result keeps same type.
+ */
+static Type *check_unop(AstNode *node)
+{
+    Type *op_type = check_expr(node->as.unop.operand);
+    TokenType op = node->as.unop.op;
+
+    if (op != TOKEN_PLUS && op != TOKEN_MINUS)
+    {
+        error_exit(ERR_INTERNAL, node->line, "unknown unary operator");
+    }
+
+    if (!is_number(op_type))
+    {
+        /* unary +/- only on numbers => error 6 */
+        error_exit(ERR_SEM_TYPE, node->line, "unary operator requires Int or Double");
+    }
+
+    return op_type;
+}
+
+/*
+ * Type check of binary operators (inspired by IFJ lect.: E -> E1 op E2).
+ * Solves implicit conversion Int -> Double for mixed operands (int -> real).
+ */
+static Type *check_binop(AstNode *node)
+{
+    /* evaluate left (type of E1) and right (type ofE2) subtrees first */
+    Type *t1 = check_expr(node->as.binop.left);
+    Type *t2 = check_expr(node->as.binop.right);
+    TokenType op = node->as.binop.op;
+
+    switch (op)
+    {
+    case TOKEN_PLUS:
+        /* String + String concatenation */
+        if (t1->kind == TYPE_STRING && t2->kind == TYPE_STRING)
+        {
+            return type_basic(TYPE_STRING);
+        }
+        /* not two strings = arithmetic plus */
+        /* fall through */
+    case TOKEN_MINUS:
+    case TOKEN_MUL:
+    case TOKEN_DIV:
+        if (!is_number(t1) || !is_number(t2))
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "arithmetic operator requires numeric operands");
+        }
+
+        /* if E1.type == E2.type then E.type := E1.type else E.type := Double */
+        if (t1->kind == t2->kind)
+        {
+            return t1;
+        }
+        else
+        {
+            /* implicit conversion */
+            return type_basic(TYPE_DOUBLE);
+        }
+
+    case TOKEN_LESS_THAN:
+    case TOKEN_LESS_OR_EQUAL:
+    case TOKEN_GREATER_THAN:
+    case TOKEN_GREATER_OR_EQUAL:
+        /* relational operators: both numbers or both Strings */
+        if (is_number(t1) && is_number(t2))
+        {
+            return type_basic(TYPE_BOOL);
+        }
+        if (t1->kind == TYPE_STRING && t2->kind == TYPE_STRING)
+        {
+            return type_basic(TYPE_BOOL);
+        }
+        error_exit(ERR_SEM_TYPE, node->line, "invalid operand types for relational operator");
+        return NULL;
+
+    case TOKEN_EQUAL:
+    case TOKEN_NOT_EQUAL:
+        /* both op are number or same type */
+        if ((is_number(t1) && is_number(t2)) || type_equal(t1, t2))
+        {
+            return type_basic(TYPE_BOOL);
+        }
+        error_exit(ERR_SEM_TYPE, node->line, "cannot compare incompatible types");
+        return NULL;
+
+    default:
+        error_exit(ERR_INTERNAL, node->line, "unknown binary operator");
+        return NULL;
+    }
+}
+
+/*
  * Type checking of expressions (synthetic attribute = E.type in AST).
  * After finding type of an expression it saves it into node.
  */
@@ -270,6 +381,12 @@ static Type *check_expr(AstNode *node)
         break;
     case NODE_VAR:
         expr_type = check_var(node);
+        break;
+    case NODE_UNOP:
+        expr_type = check_unop(node);
+        break;
+    case NODE_BINOP:
+        expr_type = check_binop(node);
         break;
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown expression node");
