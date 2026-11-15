@@ -149,7 +149,7 @@ static void register_builtins(void)
 }
 
 /*
- * Checks entry function @main rules (from ifj specification):
+ * Checks entry function @main rules (ifj specification):
  * - just one @main function in the program (missing = error 3, multiple = error 4)
  * - no parameters (error 5), ret type must be Unit (error 6)
  */
@@ -218,13 +218,104 @@ void semantic_pass_infer_types(AstNode *program)
     (void)program;
 }
 
+/* Function whose body is being checked right now */
+static AstNode *current_func = NULL;
+
+/* Checks one statement - dodělat */
+static void check_stmt(AstNode *node)
+{
+    (void)node;
+}
+
 /*
- * Pass 3: check bodies of functions (var declaration, types, Int->Double conversion)
+ * Helper function for going through statements of a body (NODE_BLOCK / single expression).
+ */
+static void check_body_stmts(AstNode *body)
+{
+    if (!body)
+    {
+        return;
+    }
+
+    if (body->kind == NODE_BLOCK)
+    {
+        size_t stmt_count = body->as.block.count;
+        for (size_t i = 0; i < stmt_count; i++)
+        {
+            AstNode *stmt = body->as.block.items[i];
+            check_stmt(stmt);
+        }
+    }
+    else
+    {
+        /* one line function/branch body = one statement */
+        check_stmt(body);
+    }
+}
+
+/*
+ * Checks function definition (via B1 on TS stack):
+ * - inserts formal params as immutable local variables (bcs of IFJ26 spec 2.3)
+ * - checks statements in body of the function (check_body_stmts)
+ */
+static void check_function(AstNode *func)
+{
+    current_func = func;
+
+    /* enter B1 for function params and local variables */
+    if (!scope_push(scopes))
+    {
+        error_exit(ERR_INTERNAL, func->line, "out of memory");
+    }
+
+    size_t param_count = func->as.func.params.count;
+    for (size_t i = 0; i < param_count; i++)
+    {
+        AstNode *param_node = func->as.func.params.items[i];
+        const char *param_name = param_node->as.param.name;
+
+        /* two parameters with the same name => error 4 */
+        if (scope_find_current(scopes, param_name) != NULL)
+        {
+            error_exit(ERR_SEM_REDEF, param_node->line, "parameter '%s' is already defined", param_name);
+        }
+
+        /* symbol data for TS (params act as 'val' => is_mutable = false) */
+        SymData data;
+        memset(&data, 0, sizeof(SymData));
+        data.is_function = false;
+        data.type = param_node->as.param.type;
+        data.defined = true;
+        data.is_mutable = false;
+
+        if (!scope_insert(scopes, param_name, &data))
+        {
+            error_exit(ERR_INTERNAL, param_node->line, "out of memory");
+        }
+
+        param_node->as.param.sym = scope_find_current(scopes, param_name);
+    }
+
+    /* checks body of the function in the same scope B1 as params */
+    check_body_stmts(func->as.func.body);
+
+    /* leaves block B1 (has to stay in permanent memory for code generation) */
+    scope_pop(scopes);
+    current_func = NULL;
+}
+
+/*
+ * Pass 3: check bodies of functions (var declaration, types with Int->Double conversion)
  */
 void semantic_pass_check_bodies(AstNode *program)
 {
-    /* !! dodělat pass 3 !! */
-    (void)program;
+    size_t func_count = program->as.program.count;
+
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = program->as.program.items[i];
+        check_function(item);
+    }
 }
 
 void semantic_analyze(AstNode *program)
