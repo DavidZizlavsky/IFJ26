@@ -12,6 +12,8 @@ UNIT_NAMES = $(UNIT_SRCS:tests/unit/%.c=%)
 
 FORMAT_FILES = $(SRCS) $(HEADERS) $(wildcard tests/unit/*.c tests/unit/*.h)
 
+CLANG_FORMAT ?= clang-format
+
 ifj26: $(SRCS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SRCS) -o ifj26
 
@@ -34,10 +36,10 @@ tests/bin:
 	mkdir -p tests/bin
 
 format:
-	@clang-format -i $(FORMAT_FILES)
+	@$(CLANG_FORMAT) -i $(FORMAT_FILES)
 
 format-check:
-	@clang-format --dry-run --Werror $(FORMAT_FILES)
+	@$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES)
 	@echo "Format: OK"
 
 clean:
