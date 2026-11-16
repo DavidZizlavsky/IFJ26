@@ -38,9 +38,13 @@ static AstNode unit_lit(void) {
     AstNode n = {0}; n.kind = NODE_UNIT_LIT;
     n.type = type_basic(TYPE_UNIT); return n;
 }
-static AstNode var(char *name, TypeKind kind) {
-    AstNode n = {0}; n.kind = NODE_VAR;
-    n.type = type_basic(kind); n.as.var.name = name; return n;
+static AstNode var(SymData *sym) {
+    AstNode n = {0};
+    n.kind = NODE_VAR;
+    n.type = sym->type;
+    n.as.var.name = sym->name;
+    n.as.var.sym = sym;
+    return n;
 }
 static AstNode binop(TokenType op, AstNode *left, AstNode *right, TypeKind result) {
     AstNode n = {0}; n.kind = NODE_BINOP;
@@ -305,8 +309,7 @@ static void test_strings(void) {
 
 static void test_variables(void) {
     // Test AST includes the symbol data normally attached by semantic analysis.
-    SymData x_symbol = {0};
-    x_symbol.type = type_basic(TYPE_INT);
+    SymData x_symbol = { .name = "x", .type = type_basic(TYPE_INT), .id = 1 };
 
     AstNode value = int_lit(10);
     AstNode def = {0}; def.kind = NODE_VAR_DEF;
@@ -314,11 +317,10 @@ static void test_variables(void) {
     def.as.var_def.init = &value;
     def.as.var_def.sym = &x_symbol;
     expect_code(EMIT_STATEMENT, &def,
-        "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n");
+        "PUSHS int@10\nPOPS LF@$cg$x_1\n");
 
-    AstNode x = var("x", TYPE_INT);
-    x.as.var.sym = &x_symbol;
-    expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$cg_x\n");
+    AstNode x = var(&x_symbol);
+    expect_code(EMIT_EXPRESSION, &x, "PUSHS LF@$cg$x_1\n");
 
     AstNode replacement = int_lit(25);
     AstNode assign = {0}; assign.kind = NODE_ASSIGN;
@@ -326,20 +328,44 @@ static void test_variables(void) {
     assign.as.assign.value = &replacement;
     assign.as.assign.sym = &x_symbol;
     expect_code(EMIT_STATEMENT, &assign,
-        "PUSHS int@25\nPOPS LF@$cg_x\n");
+        "PUSHS int@25\nPOPS LF@$cg$x_1\n");
 
     AstNode *statements[] = { &def, &assign };
     AstNode block = {0}; block.kind = NODE_BLOCK;
     block.as.block.items = statements; block.as.block.count = 2;
     expect_code(EMIT_STATEMENT, &block,
-        "DEFVAR LF@$cg_x\nPUSHS int@10\nPOPS LF@$cg_x\n"
-        "PUSHS int@25\nPOPS LF@$cg_x\n");
+        "PUSHS int@10\nPOPS LF@$cg$x_1\n"
+        "PUSHS int@25\nPOPS LF@$cg$x_1\n");
+
+    AstNode function = {
+        .kind = NODE_FUNC_DEF,
+        .as.func = {
+            .name = "run",
+            .ret_type = type_basic(TYPE_UNIT),
+            .ret_explicit = true,
+            .is_main = true,
+            .body = &block,
+        },
+    };
+    AstNode *functions[] = { &function };
+    AstNode program = {
+        .kind = NODE_PROGRAM,
+        .as.program = { .items = functions, .count = 1 },
+    };
+    char *output = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (output != NULL) {
+        CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
+            "DEFVAR LF@$cg$x_1\n"
+            "PUSHS int@10\nPOPS LF@$cg$x_1\n"
+            "PUSHS int@25\nPOPS LF@$cg$x_1\n") != NULL);
+        CHECK(count_occurrences(output, "DEFVAR LF@$cg$x_1\n") == 1);
+        free(output);
+    }
 }
 
 static void test_variable_int_to_double(void) {
     // The variable's declared type controls conversion, not the initializer type.
-    SymData d_symbol = {0};
-    d_symbol.type = type_basic(TYPE_DOUBLE);
+    SymData d_symbol = { .name = "d", .type = type_basic(TYPE_DOUBLE), .id = 2 };
 
     AstNode initial = int_lit(7);
     AstNode def = {0}; def.kind = NODE_VAR_DEF;
@@ -347,7 +373,7 @@ static void test_variable_int_to_double(void) {
     def.as.var_def.init = &initial;
     def.as.var_def.sym = &d_symbol;
     expect_code(EMIT_STATEMENT, &def,
-        "DEFVAR LF@$cg_d\nPUSHS int@7\nINT2FLOATS\nPOPS LF@$cg_d\n");
+        "PUSHS int@7\nINT2FLOATS\nPOPS LF@$cg$d_2\n");
 
     AstNode replacement = int_lit(3);
     AstNode assign = {0}; assign.kind = NODE_ASSIGN;
@@ -355,7 +381,7 @@ static void test_variable_int_to_double(void) {
     assign.as.assign.value = &replacement;
     assign.as.assign.sym = &d_symbol;
     expect_code(EMIT_STATEMENT, &assign,
-        "PUSHS int@3\nINT2FLOATS\nPOPS LF@$cg_d\n");
+        "PUSHS int@3\nINT2FLOATS\nPOPS LF@$cg$d_2\n");
 }
 
 static void test_print(void) {
@@ -363,16 +389,17 @@ static void test_print(void) {
     AstNode value = int_lit(42);
     AstNode call = print_call(&value, args);
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS int@42\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n");
+        "PUSHS int@42\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n");
     AstNode text = string_lit("Hello"); args[0] = &text;
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n");
+        "PUSHS string@Hello\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n");
     AstNode unit = unit_lit(); args[0] = &unit;
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS nil@nil\nPOPS GF@$cg_discard\nWRITE string@()\n");
-    AstNode unit_var = var("u", TYPE_UNIT); args[0] = &unit_var;
+        "PUSHS nil@nil\nPOPS GF@$cg$discard\nWRITE string@()\n");
+    SymData unit_symbol = { .name = "u", .type = type_basic(TYPE_UNIT), .id = 3 };
+    AstNode unit_var = var(&unit_symbol); args[0] = &unit_var;
     expect_code(EMIT_STATEMENT, &call,
-        "PUSHS LF@$cg_u\nPOPS GF@$cg_discard\nWRITE string@()\n");
+        "PUSHS LF@$cg$u_3\nPOPS GF@$cg$discard\nWRITE string@()\n");
 }
 
 static void test_numeric_binary(void) {
@@ -423,8 +450,8 @@ static void test_string_binary(void) {
     AstNode n = binop(TOKEN_PLUS, &a, &b, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\n"
-        "POPS GF@$cg_s_r\nPOPS GF@$cg_s_l\n"
-        "CONCAT GF@$cg_s_l GF@$cg_s_l GF@$cg_s_r\nPUSHS GF@$cg_s_l\n");
+        "POPS GF@$cg$str_right\nPOPS GF@$cg$str_left\n"
+        "CONCAT GF@$cg$str_left GF@$cg$str_left GF@$cg$str_right\nPUSHS GF@$cg$str_left\n");
     n = binop(TOKEN_LESS_THAN, &a, &b, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS string@abc\nPUSHS string@xyz\nLTS\n");
@@ -449,26 +476,26 @@ static void test_short_circuit(void) {
     AstNode n = binop(TOKEN_AND, &f, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFNEQS $cg_short_0\n"
-        "PUSHS bool@true\nJUMP $cg_end_0\n"
-        "LABEL $cg_short_0\nPUSHS bool@false\nLABEL $cg_end_0\n");
+        "JUMPIFNEQS $cg$short_0\n"
+        "PUSHS bool@true\nJUMP $cg$end_0\n"
+        "LABEL $cg$short_0\nPUSHS bool@false\nLABEL $cg$end_0\n");
     n = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFEQS $cg_short_0\n"
-        "PUSHS bool@true\nJUMP $cg_end_0\n"
-        "LABEL $cg_short_0\nPUSHS bool@true\nLABEL $cg_end_0\n");
+        "JUMPIFEQS $cg$short_0\n"
+        "PUSHS bool@true\nJUMP $cg$end_0\n"
+        "LABEL $cg$short_0\nPUSHS bool@true\nLABEL $cg$end_0\n");
     /* A nested boolean operator must use a different label number. */
     AstNode inner = binop(TOKEN_OR, &f, &t, TYPE_BOOL);
     AstNode outer = binop(TOKEN_AND, &inner, &t, TYPE_BOOL);
     expect_code(EMIT_EXPRESSION, &outer,
         "PUSHS bool@false\nPUSHS bool@true\n"
-        "JUMPIFEQS $cg_short_1\n"
-        "PUSHS bool@true\nJUMP $cg_end_1\n"
-        "LABEL $cg_short_1\nPUSHS bool@true\nLABEL $cg_end_1\n"
-        "PUSHS bool@true\nJUMPIFNEQS $cg_short_0\n"
-        "PUSHS bool@true\nJUMP $cg_end_0\n"
-        "LABEL $cg_short_0\nPUSHS bool@false\nLABEL $cg_end_0\n");
+        "JUMPIFEQS $cg$short_1\n"
+        "PUSHS bool@true\nJUMP $cg$end_1\n"
+        "LABEL $cg$short_1\nPUSHS bool@true\nLABEL $cg$end_1\n"
+        "PUSHS bool@true\nJUMPIFNEQS $cg$short_0\n"
+        "PUSHS bool@true\nJUMP $cg$end_0\n"
+        "LABEL $cg$short_0\nPUSHS bool@false\nLABEL $cg$end_0\n");
 }
 
 static void test_nested_arithmetic(void) {
@@ -487,7 +514,7 @@ static void test_whole_program(void) {
     AstNode block = {0}; block.kind = NODE_BLOCK;
     block.as.block.items = statements; block.as.block.count = 1;
     AstNode function = {0}; function.kind = NODE_FUNC_DEF;
-    function.as.func.name = "run"; function.as.func.is_main = true;
+    function.as.func.name = "main"; function.as.func.is_main = true;
     function.as.func.ret_type = type_basic(TYPE_UNIT);
     function.as.func.ret_explicit = true;
     function.as.func.body = &block;
@@ -499,15 +526,15 @@ static void test_whole_program(void) {
 
     const char *prefix =
         ".IFJcode26\n"
-        "DEFVAR GF@$cg_print\n"
-        "DEFVAR GF@$cg_discard\n"
-        "DEFVAR GF@$cg_s_l\nDEFVAR GF@$cg_s_r\n"
-        "JUMP $cg_main\n"
-        "LABEL $run\nPUSHFRAME\n"
-        "PUSHS string@Hello\nPOPS GF@$cg_print\nWRITE GF@$cg_print\n"
+        "DEFVAR GF@$cg$print\n"
+        "DEFVAR GF@$cg$discard\n"
+        "DEFVAR GF@$cg$str_left\nDEFVAR GF@$cg$str_right\n"
+        "JUMP $cg$main\n"
+        "LABEL $main\nPUSHFRAME\n"
+        "PUSHS string@Hello\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n"
         "PUSHS nil@nil\nPOPFRAME\nRETURN\n";
     const char *epilogue =
-        "LABEL $cg_main\nCREATEFRAME\nCALL $run\nEXIT int@0\n";
+        "LABEL $cg$main\nCREATEFRAME\nCALL $main\nEXIT int@0\n";
     CHECK(strncmp(actual, prefix, strlen(prefix)) == 0);
     CHECK(strlen(actual) >= strlen(epilogue));
     if (strlen(actual) >= strlen(epilogue)) {
@@ -589,12 +616,13 @@ static void test_unary(void) {
         "NOTS\n");
 
     // Unary minus on variable: -x
-    AstNode x = var("x", TYPE_INT);
+    SymData x_symbol = { .name = "x", .type = type_basic(TYPE_INT), .id = 1 };
+    AstNode x = var(&x_symbol);
     n = unop(TOKEN_MINUS, &x, TYPE_INT);
 
     expect_code(EMIT_EXPRESSION, &n,
         "PUSHS int@0\n"
-        "PUSHS LF@$cg_x\n"
+        "PUSHS LF@$cg$x_1\n"
         "SUBS\n");
 }
 
@@ -615,16 +643,16 @@ static void test_if(void) {
     expect_code(EMIT_STATEMENT, &n,
         "PUSHS bool@true\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_0\n"
+        "JUMPIFNEQS $cg$else_0\n"
         "PUSHS int@10\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\n"
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\n"
         "PUSHS int@20\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "LABEL $cg_end_if_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "LABEL $cg$end_if_0\n");
 
     // IF false with ELSE
     condition.as.b = false;
@@ -632,16 +660,16 @@ static void test_if(void) {
     expect_code(EMIT_STATEMENT, &n,
         "PUSHS bool@false\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_0\n"
+        "JUMPIFNEQS $cg$else_0\n"
         "PUSHS int@10\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\n"
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\n"
         "PUSHS int@20\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "LABEL $cg_end_if_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "LABEL $cg$end_if_0\n");
 
     // IF without ELSE
     condition.as.b = true;
@@ -650,13 +678,13 @@ static void test_if(void) {
     expect_code(EMIT_STATEMENT, &n,
         "PUSHS bool@true\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_0\n"
+        "JUMPIFNEQS $cg$else_0\n"
         "PUSHS int@10\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\n"
-        "LABEL $cg_end_if_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\n"
+        "LABEL $cg$end_if_0\n");
 
     // IF with binary condition: 5 > 3
     AstNode a = int_lit(5);
@@ -670,13 +698,13 @@ static void test_if(void) {
         "PUSHS int@3\n"
         "GTS\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_0\n"
+        "JUMPIFNEQS $cg$else_0\n"
         "PUSHS int@10\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\n"
-        "LABEL $cg_end_if_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\n"
+        "LABEL $cg$end_if_0\n");
 
     // Nested IF: unique labels
     AstNode inner_cond = bool_lit(false);
@@ -688,19 +716,19 @@ static void test_if(void) {
     expect_code(EMIT_STATEMENT, &outer,
         "PUSHS bool@true\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_0\n"
+        "JUMPIFNEQS $cg$else_0\n"
         "PUSHS bool@false\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_else_1\n"
+        "JUMPIFNEQS $cg$else_1\n"
         "PUSHS int@10\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_end_if_1\n"
-        "LABEL $cg_else_1\n"
-        "LABEL $cg_end_if_1\n"
-        "JUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\n"
-        "LABEL $cg_end_if_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$end_if_1\n"
+        "LABEL $cg$else_1\n"
+        "LABEL $cg$end_if_1\n"
+        "JUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\n"
+        "LABEL $cg$end_if_0\n");
 }
 
 static void test_while(void) {
@@ -713,49 +741,50 @@ static void test_while(void) {
     AstNode n = while_stmt(&condition, &body);
 
     expect_code(EMIT_STATEMENT, &n,
-        "LABEL $cg_while_0\n"
+        "LABEL $cg$while_0\n"
         "PUSHS bool@true\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_end_while_0\n"
+        "JUMPIFNEQS $cg$end_while_0\n"
         "PUSHS int@42\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_while_0\n"
-        "LABEL $cg_end_while_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$while_0\n"
+        "LABEL $cg$end_while_0\n");
 
     // WHILE false
     condition.as.b = false;
 
     expect_code(EMIT_STATEMENT, &n,
-        "LABEL $cg_while_0\n"
+        "LABEL $cg$while_0\n"
         "PUSHS bool@false\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_end_while_0\n"
+        "JUMPIFNEQS $cg$end_while_0\n"
         "PUSHS int@42\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_while_0\n"
-        "LABEL $cg_end_while_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$while_0\n"
+        "LABEL $cg$end_while_0\n");
 
     // WHILE x < 10
-    AstNode x = var("x", TYPE_INT);
+    SymData x_symbol = { .name = "x", .type = type_basic(TYPE_INT), .id = 1 };
+    AstNode x = var(&x_symbol);
     AstNode limit = int_lit(10);
     AstNode comparison = binop(TOKEN_LESS_THAN, &x, &limit, TYPE_BOOL);
 
     n.as.while_stmt.cond = &comparison;
 
     expect_code(EMIT_STATEMENT, &n,
-        "LABEL $cg_while_0\n"
-        "PUSHS LF@$cg_x\n"
+        "LABEL $cg$while_0\n"
+        "PUSHS LF@$cg$x_1\n"
         "PUSHS int@10\n"
         "LTS\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_end_while_0\n"
+        "JUMPIFNEQS $cg$end_while_0\n"
         "PUSHS int@42\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_while_0\n"
-        "LABEL $cg_end_while_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$while_0\n"
+        "LABEL $cg$end_while_0\n");
 
     // Nested WHILE loops
     AstNode inner_cond = bool_lit(false);
@@ -765,25 +794,25 @@ static void test_while(void) {
     AstNode outer = while_stmt(&outer_cond, &inner);
 
     expect_code(EMIT_STATEMENT, &outer,
-        "LABEL $cg_while_0\n"
+        "LABEL $cg$while_0\n"
         "PUSHS bool@true\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_end_while_0\n"
-        "LABEL $cg_while_1\n"
+        "JUMPIFNEQS $cg$end_while_0\n"
+        "LABEL $cg$while_1\n"
         "PUSHS bool@false\n"
         "PUSHS bool@true\n"
-        "JUMPIFNEQS $cg_end_while_1\n"
+        "JUMPIFNEQS $cg$end_while_1\n"
         "PUSHS int@42\n"
-        "POPS GF@$cg_print\n"
-        "WRITE GF@$cg_print\n"
-        "JUMP $cg_while_1\n"
-        "LABEL $cg_end_while_1\n"
-        "JUMP $cg_while_0\n"
-        "LABEL $cg_end_while_0\n");
+        "POPS GF@$cg$print\n"
+        "WRITE GF@$cg$print\n"
+        "JUMP $cg$while_1\n"
+        "LABEL $cg$end_while_1\n"
+        "JUMP $cg$while_0\n"
+        "LABEL $cg$end_while_0\n");
 }
 
 
-/* 10 core built-ins + readBoolean extension: ensure each is emitted correctly. */
+/* Check the emitted built-in function bodies. */
 static void test_builtin_function_definitions(void) {
     char *output = capture_minimal_program();
     if (output == NULL) return;
@@ -800,61 +829,70 @@ static void test_builtin_function_definitions(void) {
     check_jump_targets(output);
 
     check_builtin_body(output, "readLine", "readInt",
-        "READ LF@$cg_input string\n");
+        "READ LF@$cg$input string\n");
     check_builtin_body(output, "readLine", "readInt",
-        "JUMPIFNEQ $cg_readLine_ok LF@$cg_input nil@nil\n"
-        "MOVE LF@$cg_input string@\n");
+        "JUMPIFNEQ $cg$readLine_ok LF@$cg$input nil@nil\n"
+        "MOVE LF@$cg$input string@\n");
     check_builtin_body(output, "readInt", "readDouble",
-        "READ LF@$cg_input int\n");
+        "READ LF@$cg$input int\n");
     check_builtin_body(output, "readInt", "readDouble",
-        "MOVE LF@$cg_input int@0\n");
+        "MOVE LF@$cg$input int@0\n");
     check_builtin_body(output, "readDouble", "readBoolean",
-        "READ LF@$cg_input float\n");
+        "READ LF@$cg$input float\n");
     check_builtin_body(output, "readDouble", "readBoolean",
-        "MOVE LF@$cg_input float@0x0p+0\n");
+        "MOVE LF@$cg$input float@0x0p+0\n");
     check_builtin_body(output, "readBoolean", "toInt",
-        "READ LF@$cg_input bool\n");
+        "READ LF@$cg$input bool\n");
     check_builtin_body(output, "readBoolean", "toInt",
-        "MOVE LF@$cg_input bool@false\n");
+        "MOVE LF@$cg$input bool@false\n");
     check_builtin_body(output, "toInt", "strLength",
-        "PUSHS LF@$cg_arg_0\nFLOAT2INTS\n");
+        "PUSHFRAME\nFLOAT2INTS\n");
     check_builtin_body(output, "strLength", "toStr",
-        "STRLEN LF@$cg_result LF@$cg_arg_0\n"
-        "PUSHS LF@$cg_result\n");
+        "POPS LF@$cg$value\n"
+        "STRLEN LF@$cg$result LF@$cg$value\n"
+        "PUSHS LF@$cg$result\n");
     check_builtin_body(output, "toStr", "chr",
-        "TYPE LF@$cg_type LF@$cg_arg_0\n");
+        "POPS LF@$cg$value\n"
+        "TYPE LF@$cg$type LF@$cg$value\n");
     check_builtin_body(output, "toStr", "chr",
-        "INT2STR LF@$cg_result LF@$cg_arg_0\n");
+        "INT2STR LF@$cg$result LF@$cg$value\n");
     check_builtin_body(output, "toStr", "chr",
-        "FLOAT2STR LF@$cg_result LF@$cg_arg_0\n");
+        "FLOAT2STR LF@$cg$result LF@$cg$value\n");
     check_builtin_body(output, "toStr", "chr",
-        "MOVE LF@$cg_result LF@$cg_arg_0\n");
+        "MOVE LF@$cg$result LF@$cg$value\n");
     check_builtin_body(output, "toStr", "chr",
-        "MOVE LF@$cg_result string@true\n");
+        "MOVE LF@$cg$result string@true\n");
     check_builtin_body(output, "toStr", "chr",
-        "MOVE LF@$cg_result string@false\n");
+        "MOVE LF@$cg$result string@false\n");
     check_builtin_body(output, "toStr", "chr",
-        "MOVE LF@$cg_result string@()\n");
+        "MOVE LF@$cg$result string@()\n");
     check_builtin_body(output, "chr", "ord",
-        "PUSHS LF@$cg_arg_0\nINT2CHARS\n");
+        "PUSHFRAME\nINT2CHARS\n");
     check_builtin_body(output, "ord", "subStr",
-        "STRLEN LF@$cg_len LF@$cg_arg_0\n");
+        "POPS LF@$cg$index\n"
+        "POPS LF@$cg$value\n"
+        "STRLEN LF@$cg$len LF@$cg$value\n");
     check_builtin_body(output, "ord", "subStr",
-        "LT LF@$cg_cond LF@$cg_arg_1 int@0\n");
+        "LT LF@$cg$cond LF@$cg$index int@0\n");
     check_builtin_body(output, "ord", "subStr",
-        "STRI2INT LF@$cg_result LF@$cg_arg_0 LF@$cg_arg_1\n");
+        "STRI2INT LF@$cg$result LF@$cg$value LF@$cg$index\n");
     check_builtin_body(output, "ord", "subStr",
-        "MOVE LF@$cg_result int@-1\n");
-    check_builtin_body(output, "subStr", "cg_main",
-        "JUMPIFEQ $cg_subStr_error LF@$cg_cond bool@true\n");
-    check_builtin_body(output, "subStr", "cg_main",
-        "GETCHAR LF@$cg_char LF@$cg_arg_0 LF@$cg_index\n"
-        "CONCAT LF@$cg_result LF@$cg_result LF@$cg_char\n");
-    check_builtin_body(output, "subStr", "cg_main",
-        "ADD LF@$cg_index LF@$cg_index int@1\n"
-        "JUMP $cg_subStr_loop\n");
-    check_builtin_body(output, "subStr", "cg_main",
-        "LABEL $cg_subStr_error\nEXIT int@40\n");
+        "MOVE LF@$cg$result int@-1\n");
+    check_builtin_body(output, "subStr", "floor",
+        "POPS LF@$cg$end\n"
+        "POPS LF@$cg$start\n"
+        "POPS LF@$cg$value\n"
+        "STRLEN LF@$cg$len LF@$cg$value\n");
+    check_builtin_body(output, "subStr", "floor",
+        "JUMPIFEQ $cg$subStr_error LF@$cg$cond bool@true\n");
+    check_builtin_body(output, "subStr", "floor",
+        "GETCHAR LF@$cg$char LF@$cg$value LF@$cg$index\n"
+        "CONCAT LF@$cg$result LF@$cg$result LF@$cg$char\n");
+    check_builtin_body(output, "subStr", "floor",
+        "ADD LF@$cg$index LF@$cg$index int@1\n"
+        "JUMP $cg$subStr_loop\n");
+    check_builtin_body(output, "subStr", "floor",
+        "LABEL $cg$subStr_error\nEXIT int@40\n");
     free(output);
 }
 
@@ -873,45 +911,45 @@ static void test_builtin_calls(void) {
     AstNode to_int = builtin_call("toInt", one_arg, 1, TYPE_INT);
     expect_code(EMIT_EXPRESSION, &to_int,
         "PUSHS float@0x1.cp+1\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toInt\n");
+        "CALL $toInt\n");
 
     AstNode string = string_lit("ABC");
     one_arg[0] = &string;
     AstNode length = builtin_call("strLength", one_arg, 1, TYPE_INT);
     expect_code(EMIT_EXPRESSION, &length,
         "PUSHS string@ABC\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $strLength\n");
+        "CALL $strLength\n");
 
     AstNode unit = unit_lit();
     one_arg[0] = &unit;
     AstNode to_str = builtin_call("toStr", one_arg, 1, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &to_str,
         "PUSHS nil@nil\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toStr\n");
+        "CALL $toStr\n");
 
     AstNode ascii = int_lit(65);
     one_arg[0] = &ascii;
     AstNode chr = builtin_call("chr", one_arg, 1, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &chr,
         "PUSHS int@65\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $chr\n");
+        "CALL $chr\n");
 
     AstNode index = int_lit(1);
     AstNode *two_args[] = { &string, &index };
     AstNode ord = builtin_call("ord", two_args, 2, TYPE_INT);
     expect_code(EMIT_EXPRESSION, &ord,
         "PUSHS string@ABC\nPUSHS int@1\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_1\nPOPS TF@$cg_arg_1\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $ord\n");
+        ""
+        "CALL $ord\n");
 
     AstNode ending = int_lit(3);
     AstNode *three_args[] = { &string, &index, &ending };
     AstNode sub_str = builtin_call("subStr", three_args, 3, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &sub_str,
         "PUSHS string@ABC\nPUSHS int@1\nPUSHS int@3\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_2\nPOPS TF@$cg_arg_2\n"
-        "DEFVAR TF@$cg_arg_1\nPOPS TF@$cg_arg_1\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $subStr\n");
+        ""
+        ""
+        "CALL $subStr\n");
 
     /* Nested calls, including result remaining on stack for another call. */
     AstNode inner = builtin_call("readInt", NULL, 0, TYPE_INT);
@@ -919,10 +957,10 @@ static void test_builtin_calls(void) {
     AstNode outer = builtin_call("toStr", outer_args, 1, TYPE_STRING);
     expect_code(EMIT_EXPRESSION, &outer,
         "CREATEFRAME\nCALL $readInt\nCREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\nPOPS TF@$cg_arg_0\nCALL $toStr\n");
+        "CALL $toStr\n");
 
     /* Parser may store the function name in the callee NODE_VAR instead. */
-    AstNode callee = var("readInt", TYPE_FUNC);
+    AstNode callee = { .kind = NODE_VAR, .as.var.name = "readInt" };
     AstNode read_from_callee = builtin_call(NULL, NULL, 0, TYPE_INT);
     read_from_callee.as.call.callee = &callee;
     expect_code(EMIT_EXPRESSION, &read_from_callee,
@@ -931,8 +969,7 @@ static void test_builtin_calls(void) {
 
 /* Regression tests: a Float/Double target must receive INT2FLOATS exactly once. */
 static void test_int_to_double_more_cases(void) {
-    SymData symbol = {0};
-    symbol.type = type_basic(TYPE_DOUBLE);
+    SymData symbol = { .name = "d", .type = type_basic(TYPE_DOUBLE), .id = 2 };
     AstNode decimal = double_lit(2.5);
     AstNode def = {0};
     def.kind = NODE_VAR_DEF;
@@ -940,7 +977,7 @@ static void test_int_to_double_more_cases(void) {
     def.as.var_def.sym = &symbol;
     def.as.var_def.init = &decimal;
     expect_code(EMIT_STATEMENT, &def,
-        "DEFVAR LF@$cg_d\nPUSHS float@0x1.4p+1\nPOPS LF@$cg_d\n");
+        "PUSHS float@0x1.4p+1\nPOPS LF@$cg$d_2\n");
 
     AstNode assign = {0};
     assign.kind = NODE_ASSIGN;
@@ -948,7 +985,7 @@ static void test_int_to_double_more_cases(void) {
     assign.as.assign.sym = &symbol;
     assign.as.assign.value = &decimal;
     expect_code(EMIT_STATEMENT, &assign,
-        "PUSHS float@0x1.4p+1\nPOPS LF@$cg_d\n");
+        "PUSHS float@0x1.4p+1\nPOPS LF@$cg$d_2\n");
 
     AstNode condition = bool_lit(true);
     AstNode integer = int_lit(10);
@@ -956,16 +993,16 @@ static void test_int_to_double_more_cases(void) {
     expression.as.if_stmt.is_expr = true;
     expression.type = type_basic(TYPE_DOUBLE);
     expect_code(EMIT_EXPRESSION, &expression,
-        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg_else_0\n"
-        "PUSHS int@10\nINT2FLOATS\nJUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\nPUSHS float@0x1.4p+1\nLABEL $cg_end_if_0\n");
+        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg$else_0\n"
+        "PUSHS int@10\nINT2FLOATS\nJUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\nPUSHS float@0x1.4p+1\nLABEL $cg$end_if_0\n");
 
     expression.as.if_stmt.then_b = &decimal;
     expression.as.if_stmt.else_b = &integer;
     expect_code(EMIT_EXPRESSION, &expression,
-        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg_else_0\n"
-        "PUSHS float@0x1.4p+1\nJUMP $cg_end_if_0\n"
-        "LABEL $cg_else_0\nPUSHS int@10\nINT2FLOATS\nLABEL $cg_end_if_0\n");
+        "PUSHS bool@true\nPUSHS bool@true\nJUMPIFNEQS $cg$else_0\n"
+        "PUSHS float@0x1.4p+1\nJUMP $cg$end_if_0\n"
+        "LABEL $cg$else_0\nPUSHS int@10\nINT2FLOATS\nLABEL $cg$end_if_0\n");
 
     AstNode function = {0};
     function.kind = NODE_FUNC_DEF;
@@ -981,7 +1018,7 @@ static void test_int_to_double_more_cases(void) {
     AstNode unit_func = function;
     unit_func.as.func.ret_type = type_basic(TYPE_UNIT);
     expect_code_for_function(EMIT_STATEMENT, &ret, &unit_func,
-        "PUSHS int@10\nPOPS GF@$cg_discard\n"
+        "PUSHS int@10\nPOPS GF@$cg$discard\n"
         "PUSHS nil@nil\nPOPFRAME\nRETURN\n");
 
     /* Implicit return: function body is an Int, declared return is Double. */
@@ -1020,8 +1057,8 @@ static void test_implicit_unit_function(void) {
     char *output = capture_code(EMIT_PROGRAM, &program, NULL);
     if (output != NULL) {
         CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
-            "LABEL $cg_while_0\n") != NULL);
-        CHECK(strstr(output, "LABEL $cg_end_while_0\n"
+            "LABEL $cg$while_0\n") != NULL);
+        CHECK(strstr(output, "LABEL $cg$end_while_0\n"
              "PUSHS nil@nil\nPOPFRAME\nRETURN\n") != NULL);
         free(output);
     }
@@ -1045,8 +1082,6 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &length,
         "PUSHS string@Hello\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
         "CALL $strLength\n");
 
     // (-2.5).floor -> Double
@@ -1061,9 +1096,7 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &floor_node,
         "PUSHS float@-0x1.4p+1\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
-        "CALL $cg$floor\n");
+        "CALL $floor\n");
 
     // (-2.5).floor.toInt -> Int
     AstNode to_int = {0};
@@ -1075,12 +1108,8 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &to_int,
         "PUSHS float@-0x1.4p+1\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
-        "CALL $cg$floor\n"
+        "CALL $floor\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
         "CALL $toInt\n");
 
     // "Hello".length.toString -> String
@@ -1093,15 +1122,230 @@ static void test_valmem(void)
     expect_code(EMIT_EXPRESSION, &to_string,
         "PUSHS string@Hello\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
         "CALL $strLength\n"
         "CREATEFRAME\n"
-        "DEFVAR TF@$cg_arg_0\n"
-        "POPS TF@$cg_arg_0\n"
         "CALL $toStr\n");
 }
 
+static void test_for(void)
+{
+    SymData iter_sym = { .name = "i", .type = type_basic(TYPE_INT), .id = 11 };
+    AstNode iter = var(&iter_sym);
+    AstNode from = int_lit(5);
+    AstNode to = int_lit(1);
+    AstNode step = int_lit(-2);
+    AstNode skipped = int_lit(3);
+    AstNode guard = binop(TOKEN_NOT_EQUAL, &iter, &skipped, TYPE_BOOL);
+    AstNode *guards[] = { &guard };
+    AstNode *print_args[1];
+    AstNode body = print_call(&iter, print_args);
+
+    AstNode loop = {
+        .kind = NODE_FOR,
+        .type = type_basic(TYPE_UNIT),
+        .as.for_stmt = {
+            .iter_name = "i",
+            .from = &from,
+            .to = &to,
+            .step = &step,
+            .inclusive = true,
+            .guards = { .items = guards, .count = 1 },
+            .body = &body,
+            .sym = &iter_sym,
+        },
+    };
+
+    AstNode function = {
+        .kind = NODE_FUNC_DEF,
+        .as.func = {
+            .name = "run",
+            .is_main = true,
+            .ret_explicit = true,
+            .ret_type = type_basic(TYPE_UNIT),
+            .body = &loop,
+        },
+    };
+
+    AstNode *functions[] = { &function };
+    AstNode program = {
+        .kind = NODE_PROGRAM,
+        .as.program = { .items = functions, .count = 1 },
+    };
+
+    // for i <- 5 to 1 by -2, with a guard that skips 3.
+    char *out = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (out == NULL) return;
+
+    CHECK(strstr(out, "LABEL $run\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$i_11\n"
+        "DEFVAR LF@$cg$for$end_11\n"
+        "DEFVAR LF@$cg$for$step_11\n"
+        "PUSHS int@5\nPOPS LF@$cg$i_11\n"
+        "PUSHS int@1\nPOPS LF@$cg$for$end_11\n"
+        "PUSHS int@-2\nPOPS LF@$cg$for$step_11\n"
+        "JUMPIFNEQ $cg$for_test_0 LF@$cg$for$step_11 int@0\n"
+        "EXIT int@40\n"
+        "LABEL $cg$for_test_0\n") != NULL);
+
+    CHECK(strstr(out, "PUSHS LF@$cg$for$step_11\n"
+        "PUSHS int@0\nLTS\nPUSHS bool@true\n"
+        "JUMPIFEQS $cg$for_desc_0\n") != NULL);
+
+    CHECK(strstr(out, "LABEL $cg$for_desc_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$end_11\n"
+        "LTS\nPUSHS bool@true\nJUMPIFEQS $cg$for_done_0\n") != NULL);
+
+    CHECK(strstr(out, "LABEL $cg$for_body_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS int@3\nEQS\nNOTS\n"
+        "PUSHS bool@true\nJUMPIFNEQS $cg$for_next_0\n"
+        "PUSHS LF@$cg$i_11\nPOPS GF@$cg$print\nWRITE GF@$cg$print\n"
+        "LABEL $cg$for_next_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$step_11\n"
+        "ADDS\nPOPS LF@$cg$i_11\nJUMP $cg$for_test_0\n"
+        "LABEL $cg$for_done_0\n") != NULL);
+
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$i_11\n") == 1);
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$for$end_11\n") == 1);
+    CHECK(count_occurrences(out, "DEFVAR LF@$cg$for$step_11\n") == 1);
+    free(out);
+
+    // for i <- 0 until 3, using the default step.
+    from.as.i = 0;
+    to.as.i = 3;
+    loop.as.for_stmt.step = NULL;
+    loop.as.for_stmt.inclusive = false;
+    loop.as.for_stmt.guards = (NodeList){0};
+
+    out = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (out == NULL) return;
+
+    CHECK(strstr(out, "PUSHS int@3\nPOPS LF@$cg$for$end_11\n"
+        "PUSHS int@1\nPOPS LF@$cg$for$step_11\n") != NULL);
+
+    CHECK(strstr(out, "JUMPIFEQS $cg$for_desc_0\n"
+        "PUSHS LF@$cg$i_11\nPUSHS LF@$cg$for$end_11\n"
+        "LTS\nPUSHS bool@false\nJUMPIFEQS $cg$for_done_0\n") != NULL);
+    free(out);
+}
+
+
+/**
+ * AI: ChatGPT, prompt "Odstranil jsem $cg prefix u uživatelských funkcí nechal ho pouze u mainu, zkontroluj zda není někdě nějaká chyba a zároven oprav případné chyby v test_codegen a přidej test_lambdas"
+ */
+static void test_lambdas(void)
+{
+    Type *int_type = type_basic(TYPE_INT);
+    Type *unit_type = type_basic(TYPE_UNIT);
+    Type *sum_params[] = { int_type, int_type };
+    Type sum_type = {
+        .kind = TYPE_FUNC, .params = sum_params, .param_count = 2, .ret = int_type,
+    };
+    Type factory_type = { .kind = TYPE_FUNC, .ret = &sum_type };
+
+    SymData a_sym = { .name = "a", .type = int_type, .id = 1 };
+    SymData b_sym = { .name = "b", .type = int_type, .id = 2 };
+    AstNode a_param = {
+        .kind = NODE_PARAM, .type = int_type,
+        .as.param = { .name = "a", .type = int_type, .sym = &a_sym },
+    };
+    AstNode b_param = {
+        .kind = NODE_PARAM, .type = int_type,
+        .as.param = { .name = "b", .type = int_type, .sym = &b_sym },
+    };
+    AstNode *params[] = { &a_param, &b_param };
+    AstNode a = var(&a_sym);
+    AstNode b = var(&b_sym);
+    AstNode sum = binop(TOKEN_PLUS, &a, &b, TYPE_INT);
+
+    // def makeAdder(): (Int, Int) => Int = (a: Int, b: Int) => a + b
+    AstNode lambda = {
+        .kind = NODE_LAMBDA, .type = &sum_type,
+        .as.lambda = { .params = { .items = params, .count = 2 }, .body = &sum },
+    };
+    AstNode make_adder = {
+        .kind = NODE_FUNC_DEF, .type = &factory_type,
+        .as.func = {
+            .name = "makeAdder", .ret_explicit = true,
+            .ret_type = &sum_type, .body = &lambda,
+        },
+    };
+
+    // val call: () => (Int, Int) => Int = makeAdder
+    SymData make_adder_sym = {
+        .name = "makeAdder", .is_function = true, .type = &factory_type,
+    };
+    SymData factory_sym = { .name = "call", .type = &factory_type, .id = 0 };
+    AstNode make_adder_ref = var(&make_adder_sym);
+    AstNode factory_def = {
+        .kind = NODE_VAR_DEF, .type = unit_type,
+        .as.var_def = {
+            .name = "call", .declared = &factory_type,
+            .init = &make_adder_ref, .sym = &factory_sym,
+        },
+    };
+
+    // val f = call()
+    SymData f_sym = { .name = "f", .type = &sum_type, .id = 4 };
+    AstNode factory_ref = var(&factory_sym);
+    AstNode factory_call = {
+        .kind = NODE_CALL, .type = &sum_type, .as.call.callee = &factory_ref,
+    };
+    AstNode f_def = {
+        .kind = NODE_VAR_DEF, .type = unit_type,
+        .as.var_def = { .name = "f", .init = &factory_call, .sym = &f_sym },
+    };
+
+    // print(f(10, 5))
+    AstNode f_ref = var(&f_sym);
+    AstNode ten = int_lit(10);
+    AstNode five = int_lit(5);
+    AstNode *sum_args[] = { &ten, &five };
+    AstNode f_call = {
+        .kind = NODE_CALL, .type = int_type,
+        .as.call = { .callee = &f_ref, .args = { .items = sum_args, .count = 2 } },
+    };
+    AstNode *print_args[1];
+    AstNode print = print_call(&f_call, print_args);
+    AstNode *statements[] = { &factory_def, &f_def, &print };
+    AstNode body = {
+        .kind = NODE_BLOCK, .type = unit_type,
+        .as.block = { .items = statements, .count = 3 },
+    };
+    AstNode run = {
+        .kind = NODE_FUNC_DEF,
+        .as.func = {
+            .name = "run", .is_main = true, .ret_explicit = true,
+            .ret_type = unit_type, .body = &body,
+        },
+    };
+    AstNode *functions[] = { &make_adder, &run };
+    AstNode program = {
+        .kind = NODE_PROGRAM, .as.program = { .items = functions, .count = 2 },
+    };
+
+    char *output = capture_code(EMIT_PROGRAM, &program, NULL);
+    if (output == NULL) return;
+
+    CHECK(strstr(output, "LABEL $makeAdder\nPUSHFRAME\n"
+        "JUMP $cg$lambda_end_0\nLABEL $cg$lambda_0\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$a_1\nDEFVAR LF@$cg$b_2\n"
+        "POPS LF@$cg$b_2\nPOPS LF@$cg$a_1\n"
+        "PUSHS LF@$cg$a_1\nPUSHS LF@$cg$b_2\nADDS\nPOPFRAME\nRETURN\n"
+        "LABEL $cg$lambda_end_0\nPUSHS string@$cg$lambda_0\nPOPFRAME\nRETURN\n") != NULL);
+    CHECK(strstr(output, "LABEL $run\nPUSHFRAME\n"
+        "DEFVAR LF@$cg$call_0\nDEFVAR LF@$cg$f_4\n"
+        "DEFVAR LF@$cg$call$0\nDEFVAR LF@$cg$call$1\n"
+        "PUSHS string@$makeAdder\nPOPS LF@$cg$call_0\n") != NULL);
+    CHECK(count_occurrences(output, "DEFVAR LF@$cg$call_0\n") == 1);
+    CHECK(strstr(output, "PUSHS LF@$cg$call_0\nPOPS LF@$cg$call$0\n"
+        "CREATEFRAME\nCALL LF@$cg$call$0\nPOPS LF@$cg$f_4\n") != NULL);
+    CHECK(strstr(output, "PUSHS LF@$cg$f_4\nPOPS LF@$cg$call$1\n"
+        "PUSHS int@10\nPUSHS int@5\nCREATEFRAME\nCALL LF@$cg$call$1\n"
+        "POPS GF@$cg$print\nWRITE GF@$cg$print\n") != NULL);
+    check_unique_labels(output);
+    check_jump_targets(output);
+    free(output);
+}
 
 int main(void) {
     test_literals();
@@ -1124,5 +1368,7 @@ int main(void) {
     test_int_to_double_more_cases();
     test_implicit_unit_function();
     test_valmem();
+    test_for();
+    test_lambdas();
     return TEST_RESULT();
 }

@@ -11,14 +11,15 @@
 #define CODEGEN_H
 
 #include <stdio.h>
-#include <stdbool.h>
 
-typedef struct AstNode AstNode;
+#include "ast.h"
+
 
 typedef struct {
     FILE *out; //Output file for generated IFJcode26
     int counter; //To correctly generate unique jump labels
     const AstNode *current_func; //Current function that is being generated
+    size_t indirect_index; //Index of the next indirect call
 } GeneratorData;
 
 /**

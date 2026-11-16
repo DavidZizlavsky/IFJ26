@@ -55,7 +55,7 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
     fputs("PUSHS bool@true\n", data->out);
 
     //If codition != true jump to else, otherwise run then
-    fprintf(data->out, "JUMPIFNEQS $cg_else_%d\n", id);
+    fprintf(data->out, "JUMPIFNEQS $cg$else_%d\n", id);
 
     //Generate instruction if its expr, otherwise statement
     if(is_expr) {
@@ -63,10 +63,10 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
         cg_convert_numbers(data, node->type->kind, then_b->type->kind);
     } else cg_generate_statement(data, then_b);
 
-    fprintf(data->out, "JUMP $cg_end_if_%d\n", id);
+    fprintf(data->out, "JUMP $cg$end_if_%d\n", id);
 
     //ELSE returns a value
-    fprintf(data->out, "LABEL $cg_else_%d\n", id);
+    fprintf(data->out, "LABEL $cg$else_%d\n", id);
     if(else_b != NULL) {
         if(is_expr) {
             cg_generate_instructions(data, else_b);
@@ -74,7 +74,150 @@ static void cg_generate_if(GeneratorData *data, const AstNode *node) {
         } else cg_generate_statement(data, else_b);
     }
 
-    fprintf(data->out, "LABEL $cg_end_if_%d\n", id);
+    fprintf(data->out, "LABEL $cg$end_if_%d\n", id);
+}
+
+/**
+ * @brief Generates instructions for NODE_FOR
+ * 
+ * @param data the generator data
+ * @param node the ast node
+ * 
+ * AI: Claude, prompt "Vytvoř mi funkci, která vygeneruje instrukce dle IFJcode26 pro NODE_FOR a rozšíření CONTROL, včetně rozsahů to a until, volitelné kroku a kontrolou "guards" neboli podmínek"
+ */
+static void cg_generate_for(GeneratorData *data, const AstNode *node)
+{
+    const AstNode *from = node->as.for_stmt.from;
+    const AstNode *to = node->as.for_stmt.to;
+    const AstNode *step = node->as.for_stmt.step;
+    const NodeList *guards = &node->as.for_stmt.guards;
+    bool inclusive = node->as.for_stmt.inclusive;
+
+    if (from == NULL || to == NULL) cg_fail(node, "Expected an integer range in for");
+    
+    SymData *iter = cg_get_local_symbol(node);
+    FILE *out = data->out;
+    int id = data->counter++;
+
+    // Evaluate the bounds and the step once, before the first iteration.
+    cg_generate_instructions(data, from);
+    cg_format_lf(out, "POPS", iter);
+
+    cg_generate_instructions(data, to);
+    fprintf(out, "POPS LF@$cg$for$end_%d\n", iter->id);
+
+    if (step != NULL) cg_generate_instructions(data, step);
+    else fputs("PUSHS int@1\n", out);
+    
+    fprintf(out, "POPS LF@$cg$for$step_%d\n", iter->id);
+
+    fprintf(out, "JUMPIFNEQ $cg$for_test_%d LF@$cg$for$step_%d int@0\n", id, iter->id);
+    fputs("EXIT int@40\n", out);
+
+    fprintf(out, "LABEL $cg$for_test_%d\n", id);
+    fprintf(out, "PUSHS LF@$cg$for$step_%d\n", iter->id);
+    fputs("PUSHS int@0\nLTS\nPUSHS bool@true\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_desc_%d\n", id);
+
+    // Ascending range: stop at i > end for to, i >= end for until.
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$end_%d\n", iter->id);
+    fputs(inclusive ? "GTS\nPUSHS bool@true\n" : "LTS\nPUSHS bool@false\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_done_%d\n", id);
+    fprintf(out, "JUMP $cg$for_body_%d\n", id);
+
+    // Descending range: stop at i < end for to, i <= end for until.
+    fprintf(out, "LABEL $cg$for_desc_%d\n", id);
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$end_%d\n", iter->id);
+    fputs(inclusive ? "LTS\nPUSHS bool@true\n" : "GTS\nPUSHS bool@false\n", out);
+    fprintf(out, "JUMPIFEQS $cg$for_done_%d\n", id);
+
+    fprintf(out, "LABEL $cg$for_body_%d\n", id);
+    for (size_t i = 0; i < guards->count; i++) {
+        cg_generate_instructions(data, guards->items[i]);
+        fputs("PUSHS bool@true\n", out);
+        fprintf(out, "JUMPIFNEQS $cg$for_next_%d\n", id);
+    }
+    cg_generate_statement(data, node->as.for_stmt.body);
+
+    fprintf(out, "LABEL $cg$for_next_%d\n", id);
+    cg_format_lf(out, "PUSHS", iter);
+    fprintf(out, "PUSHS LF@$cg$for$step_%d\n", iter->id);
+    fputs("ADDS\n", out);
+    cg_format_lf(out, "POPS", iter);
+    fprintf(out, "JUMP $cg$for_test_%d\n", id);
+
+    fprintf(out, "LABEL $cg$for_done_%d\n", id);
+}
+
+static void cg_generate_func_body(GeneratorData *data, const AstNode *node, const NodeList *params, const AstNode *body, const Type *ret_type)
+{
+    fputs("PUSHFRAME\n", data->out);
+        
+    //Declaring all func variables
+    NodeList locals = cg_collect_locals(node);
+    size_t indirect_calls = 0;
+
+    for (size_t i = 0; i < locals.count; i++) {
+        const AstNode *local = locals.items[i];
+
+        if (local->kind == NODE_CALL) {
+            fprintf(data->out, "DEFVAR LF@$cg$call$%zu\n", indirect_calls++);
+            continue;
+        }
+
+        SymData *sym = cg_get_local_symbol(locals.items[i]);
+
+        cg_format_lf(data->out, "DEFVAR", sym);
+
+        if (local->kind == NODE_FOR) {
+            fprintf(data->out, "DEFVAR LF@$cg$for$end_%d\n", sym->id);
+            fprintf(data->out, "DEFVAR LF@$cg$for$step_%d\n", sym->id);
+        }
+    }
+
+    free(locals.items);
+
+    for (size_t i = params->count; i > 0; i--) {
+        const AstNode *param = params->items[i - 1];
+        cg_format_lf(data->out, "POPS", cg_get_local_symbol(param));
+    }
+
+    data->indirect_index = 0;
+
+    if(ret_type == NULL) cg_fail(body, "Return type is NULL");
+
+    if(ret_type->kind == TYPE_UNIT) {
+        cg_generate_statement(data, body);
+        fputs("PUSHS nil@nil\n", data->out);
+    } else {
+        cg_generate_instructions(data, body);
+        cg_convert_numbers(data, ret_type->kind, body->type->kind);
+    }
+
+    fputs("POPFRAME\n", data->out);
+    fputs("RETURN\n", data->out);
+}
+
+static void cg_generate_lambda(GeneratorData *data, const AstNode *node)
+{
+    const Type *ret_type = node->as.lambda.ret_type;
+
+    if (ret_type == NULL && node->type != NULL && node->type->kind == TYPE_FUNC) ret_type = node->type->ret;
+
+    int id = data->counter++;
+    size_t current_direct_index = data->indirect_index;
+
+    fprintf(data->out, "JUMP $cg$lambda_end_%d\n", id);
+    fprintf(data->out, "LABEL $cg$lambda_%d\n", id);
+
+    cg_generate_func_body(data, node, &node->as.lambda.params, node->as.lambda.body, ret_type);
+
+    data->indirect_index = current_direct_index;
+
+    fprintf(data->out, "LABEL $cg$lambda_end_%d\n", id);
+    fprintf(data->out, "PUSHS string@$cg$lambda_%d\n", id);
 }
 
 void cg_generate_instructions(GeneratorData *data, const AstNode *node)
@@ -103,9 +246,12 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         fputs("PUSHS nil@nil\n", data->out);
         break;
         
-    case NODE_VAR: 
-        fprintf(data->out, "PUSHS LF@$cg_%s\n", node->as.var.name);
+    case NODE_VAR:{
+        SymData *sym = cg_get_local_symbol(node);
+        if(sym->is_function) fprintf(data->out, "PUSHS string@$%s\n", sym->name);
+        else cg_format_lf(data->out, "PUSHS", sym);
         break;
+    }
 
     case NODE_UNOP: {
         const AstNode *operand = node->as.unop.operand;
@@ -157,19 +303,19 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             fputs("PUSHS bool@true\n", data->out); //Comparing left value, whether the right is even needed
 
             //If one of these success we know the result
-            if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $cg_short_%d\n", id);
-            else fprintf(data->out, "JUMPIFEQS $cg_short_%d\n", id);
+            if (op == TOKEN_AND) fprintf(data->out, "JUMPIFNEQS $cg$short_%d\n", id);
+            else fprintf(data->out, "JUMPIFEQS $cg$short_%d\n", id);
 
             cg_generate_instructions(data, right);
-            fprintf(data->out, "JUMP $cg_end_%d\n", id);
+            fprintf(data->out, "JUMP $cg$end_%d\n", id);
 
-            fprintf(data->out, "LABEL $cg_short_%d\n", id);
+            fprintf(data->out, "LABEL $cg$short_%d\n", id);
             
             //Push the result
             if (op == TOKEN_AND) fputs("PUSHS bool@false\n", data->out);
             else fputs("PUSHS bool@true\n", data->out);
 
-            fprintf(data->out, "LABEL $cg_end_%d\n", id);
+            fprintf(data->out, "LABEL $cg$end_%d\n", id);
             break;
         }
 
@@ -180,10 +326,10 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             cg_generate_instructions(data, left);
             cg_generate_instructions(data, right);
 
-            fputs("POPS GF@$cg_s_r\n", data->out);
-            fputs("POPS GF@$cg_s_l\n", data->out);
-            fputs("CONCAT GF@$cg_s_l GF@$cg_s_l GF@$cg_s_r\n", data->out);
-            fputs("PUSHS GF@$cg_s_l\n", data->out);
+            fputs("POPS GF@$cg$str_right\n", data->out);
+            fputs("POPS GF@$cg$str_left\n", data->out);
+            fputs("CONCAT GF@$cg$str_left GF@$cg$str_left GF@$cg$str_right\n", data->out);
+            fputs("PUSHS GF@$cg$str_left\n", data->out);
             break;
         }
 
@@ -230,6 +376,7 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
             case NODE_VAR_DEF:
             case NODE_ASSIGN:
             case NODE_WHILE:
+            case NODE_FOR:
                 cg_generate_statement(data, last);
                 fputs("PUSHS nil@nil\n", data->out);
                 break;
@@ -267,6 +414,15 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
 
         if (signature != NULL && (size_t) signature->param_count != count) cg_fail(node, "Invalid function argument count");
 
+        bool indirect = cg_is_indirect_call(node);
+        size_t index = 0;
+
+        if (indirect) {
+            index = data->indirect_index++;
+            cg_generate_instructions(data, node->as.call.callee);
+            fprintf(data->out, "POPS LF@$cg$call$%zu\n", index);
+        }
+
         //Generating args
         for (size_t i = 0; i < count; i++) {
             const AstNode *arg = node->as.call.args.items[i];
@@ -276,20 +432,17 @@ void cg_generate_instructions(GeneratorData *data, const AstNode *node)
         }
 
         fputs("CREATEFRAME\n", data->out);
-
-        for (size_t i = count; i > 0; i--) {
-            size_t index = i - 1;
-
-            fprintf(data->out, "DEFVAR TF@$cg_arg_%zu\n", index);
-            fprintf(data->out, "POPS TF@$cg_arg_%zu\n", index);
-        }
-
-        fprintf(data->out, "CALL $%s\n", cg_get_call_name(node));
+        if (indirect) fprintf(data->out, "CALL LF@$cg$call$%zu\n", index);
+        else fprintf(data->out, "CALL $%s\n", cg_get_call_name(node));
         break;
     }
 
     case NODE_MEMBER:
         cg_generate_member(data, node);
+        break;
+
+    case NODE_LAMBDA:
+        cg_generate_lambda(data, node);
         break;
     
     default: cg_fail(node, "This expression is not implemented yet.");
@@ -312,7 +465,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
     case NODE_CALL: {
         if (!cg_is_print(node)) {
             cg_generate_instructions(data, node);
-            fputs("POPS GF@$cg_discard\n", data->out);
+            fputs("POPS GF@$cg$discard\n", data->out);
             break;
         }
 
@@ -324,44 +477,42 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
         if (arg->type->kind == TYPE_UNIT)
         {
             cg_generate_instructions(data, arg);
-            fputs("POPS GF@$cg_discard\n", data->out);
+            fputs("POPS GF@$cg$discard\n", data->out);
             fputs("WRITE string@()\n", data->out);
             break;
         }
 
         cg_generate_instructions(data, arg);
-        fputs("POPS GF@$cg_print\n", data->out);
-        fputs("WRITE GF@$cg_print\n", data->out);
+        fputs("POPS GF@$cg$print\n", data->out);
+        fputs("WRITE GF@$cg$print\n", data->out);
         break;
     }
 
     case NODE_VAR_DEF: {
         const AstNode *init = node->as.var_def.init;
-
-        fprintf(data->out, "DEFVAR LF@$cg_%s\n", node->as.var_def.name);
+        SymData *sym = cg_get_local_symbol(node);
 
         cg_generate_instructions(data, init);
-        cg_convert_numbers(data, node->as.var_def.sym->type->kind, init->type->kind);
-
-        fprintf(data->out, "POPS LF@$cg_%s\n", node->as.var_def.name);
+        cg_convert_numbers(data, sym->type->kind, init->type->kind);
+        cg_format_lf(data->out, "POPS", sym);
         break;
     }
 
     case NODE_ASSIGN: {
         const AstNode *value = node->as.assign.value;
+        SymData *sym = cg_get_local_symbol(node);
 
         cg_generate_instructions(data, value);
-        cg_convert_numbers(data, node->as.assign.sym->type->kind, value->type->kind);
-
-        fprintf(data->out, "POPS LF@$cg_%s\n", node->as.assign.name);
+        cg_convert_numbers(data, sym->type->kind, value->type->kind);
+        cg_format_lf(data->out, "POPS", sym);
         break;
     }
 
     case NODE_IF: {
         if (node->as.if_stmt.is_expr) {
             cg_generate_instructions(data, node);
-            fputs("POPS GF@$cg_discard\n", data->out);
-        } else  cg_generate_if(data, node);
+            fputs("POPS GF@$cg$discard\n", data->out);
+        } else cg_generate_if(data, node);
         break;
     }
 
@@ -371,17 +522,21 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
 
         int id = data->counter++;
 
-        fprintf(data->out, "LABEL $cg_while_%d\n", id);
+        fprintf(data->out, "LABEL $cg$while_%d\n", id);
         cg_generate_instructions(data, cond);
         fputs("PUSHS bool@true\n", data->out);
-        fprintf(data->out, "JUMPIFNEQS $cg_end_while_%d\n", id); //Condition broke end the loop
+        fprintf(data->out, "JUMPIFNEQS $cg$end_while_%d\n", id); //Condition broke end the loop
         //Run body
         cg_generate_statement(data, body);
-        fprintf(data->out, "JUMP $cg_while_%d\n", id);
+        fprintf(data->out, "JUMP $cg$while_%d\n", id);
 
-        fprintf(data->out, "LABEL $cg_end_while_%d\n", id);
+        fprintf(data->out, "LABEL $cg$end_while_%d\n", id);
         break;
     }
+
+    case NODE_FOR:
+        cg_generate_for(data, node);
+        break;
 
     case NODE_RETURN: {
         const AstNode *value = node->as.ret.value;
@@ -393,7 +548,7 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
             cg_generate_instructions(data, value);
 
             if (cg_is_unit(func)) {
-                fputs("POPS GF@$cg_discard\n", data->out);
+                fputs("POPS GF@$cg$discard\n", data->out);
                 fputs("PUSHS nil@nil\n", data->out);
             } else cg_convert_numbers(data, func->as.func.ret_type->kind, value->type->kind);
         }
@@ -412,8 +567,9 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
     case NODE_UNOP:
     case NODE_BINOP:
     case NODE_MEMBER:
+    case NODE_LAMBDA:
         cg_generate_instructions(data, node);
-        fputs("POPS GF@$cg_discard\n", data->out);
+        fputs("POPS GF@$cg$discard\n", data->out);
         break;
 
     default:
@@ -425,28 +581,8 @@ void cg_generate_statement(GeneratorData *data, const AstNode *node)
 static void cg_generate_function(GeneratorData *data, const AstNode *node)
 {
     fprintf(data->out, "LABEL $%s\n", node->as.func.name);
-    fputs("PUSHFRAME\n", data->out);
-
-    for (size_t i = 0; i < node->as.func.params.count; i++) {
-        const AstNode *param = node->as.func.params.items[i];
-
-        fprintf(data->out, "DEFVAR LF@$cg_%s\n", param->as.param.name);
-        fprintf(data->out, "MOVE LF@$cg_%s LF@$cg_arg_%zu\n", param->as.param.name, i);
-    }
-
-    AstNode *body = node->as.func.body;
     data->current_func = node;
-
-    if(cg_is_unit(node)) {
-        cg_generate_statement(data, body);
-        fputs("PUSHS nil@nil\n", data->out);
-    } else {
-        cg_generate_instructions(data, body);
-        cg_convert_numbers(data, node->as.func.ret_type->kind, body->type->kind);
-    }
-
-    fputs("POPFRAME\n", data->out);
-    fputs("RETURN\n", data->out);
+    cg_generate_func_body(data, node, &node->as.func.params, node->as.func.body, node->as.func.ret_type);
 }
 
 void cg_generate(AstNode *node, FILE *out)
@@ -454,7 +590,7 @@ void cg_generate(AstNode *node, FILE *out)
     if (node == NULL || out == NULL) cg_fail(node, "Invalid code generator node");
     if (node->kind != NODE_PROGRAM) cg_fail(node, "Expected NODE_PROGRAM");
 
-    GeneratorData data = {out, 0, NULL};
+    GeneratorData data = {.out = out, .counter = 0, .current_func = NULL, .indirect_index = 0};
     const AstNode *main_func = NULL;
 
     for (size_t i = 0; i < node->as.program.count; i++)
@@ -471,12 +607,12 @@ void cg_generate(AstNode *node, FILE *out)
     fputs(".IFJcode26\n", out);
 
     //Global vars
-    fputs("DEFVAR GF@$cg_print\n", out);
-    fputs("DEFVAR GF@$cg_discard\n", out);
-    fputs("DEFVAR GF@$cg_s_l\n", out);
-    fputs("DEFVAR GF@$cg_s_r\n", out);
+    fputs("DEFVAR GF@$cg$print\n", out);
+    fputs("DEFVAR GF@$cg$discard\n", out);
+    fputs("DEFVAR GF@$cg$str_left\n", out);
+    fputs("DEFVAR GF@$cg$str_right\n", out);
 
-    fputs("JUMP $cg_main\n", out);
+    fputs("JUMP $cg$main\n", out);
 
     //Generate all functions
     for (size_t i = 0; i < node->as.program.count; i++)
@@ -486,7 +622,7 @@ void cg_generate(AstNode *node, FILE *out)
 
     cg_generate_built_in_functions(&data);
 
-    fputs("LABEL $cg_main\n", out);
+    fputs("LABEL $cg$main\n", out);
     fputs("CREATEFRAME\n", out);
     fprintf(out, "CALL $%s\n", main_func->as.func.name);
 
