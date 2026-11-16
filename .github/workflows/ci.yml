@@ -7,8 +7,19 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Build
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+      - name: Build project
         run: make CFLAGS="-std=c11 -Wall -Wextra -Werror"
+      - name: Run unit tests with Valgrind
+        run: make unit-valgrind CFLAGS="-std=c11 -Wall -Wextra -Werror"
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check formatting
+        run: make format-check CLANG_FORMAT=clang-format-18
