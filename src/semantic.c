@@ -243,7 +243,7 @@ static Type *check_var(AstNode *node)
 
 /*
  * Declared later in code, but initialization is needed beforehand
- * because of mutual recursion with checks unop and binop.
+ * because of mutual recursion with CHECK unop and binop.
  */
 static Type *check_expr(AstNode *node);
 
@@ -259,7 +259,7 @@ static bool is_number(const Type *t)
 
 /*
  * Check type of unary operators (+, -).
- * Operand must be number, result keeps same type.
+ * Operand must be number, result keeps its type.
  */
 static Type *check_unop(AstNode *node)
 {
@@ -397,6 +397,94 @@ static Type *check_expr(AstNode *node)
 }
 
 /*
+ * Var definition (val/var) in current block (section 2.2):
+ * - check redefinition in current block (= error 4)
+ * - evaluate initializer first (var is not visible inside own init)
+ * - derives type if not specified. checks compatibility (= error 6)
+ */
+static void check_var_def(AstNode *node)
+{
+    const char *var_name = node->as.var_def.name;
+    Type *decl_type = node->as.var_def.declared;
+
+    /* evaluation (before inserting var into current scope) */
+    Type *init_type = check_expr(node->as.var_def.init);
+
+    /* same definition in one block => error 4 (not in subblock) */
+    if (scope_find_current(scopes, var_name) != NULL)
+    {
+        error_exit(ERR_SEM_REDEF, node->line, "variable '%s' is already defined in this block", var_name);
+    }
+
+    Type *var_type = NULL;
+    if (decl_type == NULL)
+    {
+        /* no type => static type infer from initializer */
+        if (init_type->kind == TYPE_UNKNOWN)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "cannot infer type of variable '%s'", var_name);
+        }
+        var_type = init_type;
+    }
+    else
+    {
+        /* explicit type annotation => check compatibility (including Int -> Double) 
+         * not compatible => error 6
+         */
+        if (!type_assignable(decl_type, init_type))
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "incompatible type in initialization of '%s'", var_name);
+        }
+        var_type = decl_type;
+    }
+
+    SymData data;
+    memset(&data, 0, sizeof(SymData));
+    data.is_function = false;
+    data.type = var_type;
+    data.defined = true;
+    data.is_mutable = node->as.var_def.is_var;
+
+    if (!scope_insert(scopes, var_name, &data))
+    {
+        error_exit(ERR_INTERNAL, node->line, "out of memory");
+    }
+
+    node->as.var_def.sym = scope_find_current(scopes, var_name);
+    node->type = type_basic(TYPE_UNIT);
+}
+
+/*
+ * Assignment statement (id = expr) (section 2.2):
+ * - left side must be already defined as mutable variable 'var' (error 3 / error 7)
+ * - right side expression must have type compatible with variable type (error 6)
+ */
+static void check_assign(AstNode *node)
+{
+    const char *var_name = node->as.assign.name;
+
+    SymData *sym = scope_find(scopes, var_name);
+    if (sym == NULL)
+    {
+        error_exit(ERR_SEM_UNDEF, node->line, "variable '%s' is not defined", var_name);
+    }
+
+    if (sym->is_function || !sym->is_mutable)
+    {
+        error_exit(ERR_SEM_IMMUT, node->line, "cannot assign to immutable symbol '%s'", var_name);
+    }
+
+    Type *val_type = check_expr(node->as.assign.value);
+    if (!type_assignable(sym->type, val_type))
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "incompatible type in assignment to '%s'", var_name);
+    }
+
+    node->as.assign.sym = sym;
+    node->type = type_basic(TYPE_UNIT);
+}
+
+/*
  * Checks one statement in a block.
  * Include single expressions such as last lines of functions as valid statement.
  */
@@ -409,7 +497,12 @@ static void check_stmt(AstNode *node)
 
     switch (node->kind)
     {
-    /* ! dodělat : add var declarations, assignment, if, while, return !! */
+    case NODE_VAR_DEF:
+        check_var_def(node);
+        break;
+    case NODE_ASSIGN:
+        check_assign(node);
+        break;
     default:
         /* single expression = statement */
         check_expr(node);
