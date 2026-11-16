@@ -131,6 +131,20 @@ static AstNode *program_with_main(AstNode **body)
     return p;
 }
 
+/* call of a function by name, as the parser makes it (callee = NODE_VAR) */
+static AstNode *call(const char *name)
+{
+    AstNode *n = ast_new(NODE_CALL, 1);
+    n->as.call.callee = var(name);
+    nodelist_init(&n->as.call.args);
+    return n;
+}
+
+static void add_arg(AstNode *call_node, AstNode *arg)
+{
+    nodelist_push(&call_node->as.call.args, arg);
+}
+
 /* ---------- tests ---------- */
 
 /* val a = 1; var b: Double = a; b = 2.5; val c = a + b; val s = "" + ""; val d = -a; a < b */
@@ -288,12 +302,74 @@ static void test_function_registration(void)
     ast_free(prog);
 }
 
+/*
+ * def foo(a: Int, b: Double): String = "text"   (defined after @main)
+ * @main: val r = foo(1, 2); print(r); print(1); val n = readInt() + 1; toInt(2.5)
+ */
+static void test_function_calls(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *foo_call = call("foo");
+    add_arg(foo_call, lit_int());
+    add_arg(foo_call, lit_int()); /* Int -> Double */
+    AstNode *r = var_def("r", false, NULL, foo_call);
+
+    AstNode *print_str = call("print");
+    add_arg(print_str, var("r"));
+    AstNode *print_int = call("print");
+    add_arg(print_int, lit_int());
+
+    AstNode *read = call("readInt");
+    AstNode *n = var_def("n", false, NULL, binop(TOKEN_PLUS, read, lit_int()));
+
+    AstNode *to_int = call("toInt");
+    add_arg(to_int, lit_double());
+
+    add(body, r);
+    add(body, print_str);
+    add(body, print_int);
+    add(body, n);
+    add(body, to_int);
+
+    AstNode *foo = func("foo", type_basic(TYPE_STRING), false, lit_string());
+    add_param(foo, "a", type_basic(TYPE_INT));
+    add_param(foo, "b", type_basic(TYPE_DOUBLE));
+    add(prog, foo);
+
+    semantic_analyze(prog);
+
+    /* call of a user function defined later in the program */
+    CHECK(foo_call->type->kind == TYPE_STRING);
+    CHECK(foo_call->as.call.callee->as.var.sym == foo->as.func.sym);
+    CHECK(foo_call->as.call.callee->type->kind == TYPE_FUNC);
+    CHECK(foo_call->as.call.args.items[1]->type->kind == TYPE_INT);
+    CHECK(r->as.var_def.sym->type->kind == TYPE_STRING);
+
+    /* built-in functions, print accepts any type */
+    CHECK(print_str->type->kind == TYPE_UNIT);
+    CHECK(print_int->type->kind == TYPE_UNIT);
+    CHECK(print_str->as.call.callee->as.var.sym != NULL);
+    CHECK(print_str->as.call.callee->as.var.sym->is_function);
+
+    /* call inside an expression */
+    CHECK(read->type->kind == TYPE_INT);
+    CHECK(n->as.var_def.sym->type->kind == TYPE_INT);
+
+    CHECK(to_int->type->kind == TYPE_INT);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
     test_operator_types();
     test_shadowing_parameter();
     test_function_registration();
+    test_function_calls();
     types_free_all();
     return TEST_RESULT();
 }

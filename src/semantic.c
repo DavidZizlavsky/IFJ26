@@ -353,6 +353,54 @@ static Type *check_binop(AstNode *node)
 }
 
 /*
+ * Check of calling functions (section 2.3):
+ * - evaluates callee expression (function in B0 or variable with function type (LAMBDAS EXT.)
+ * - checks count of arguments and its types, left -> right (mismatch = error 5)
+ */
+static Type *check_call(AstNode *node)
+{
+    AstNode *callee = node->as.call.callee;
+    if (!callee)
+    {
+        error_exit(ERR_INTERNAL, node->line, "missing callee in function call");
+    }
+
+    /* find callee in TS and get its type (calee undefined = error 3) */
+    Type *fn_type = check_expr(callee);
+    if (fn_type->kind != TYPE_FUNC)
+    {
+        /* calling non-function variable => error 6 */
+        error_exit(ERR_SEM_TYPE, node->line, "called expression is not a function");
+    }
+
+    /* argument count !=function signature in TS => error 5 */
+    size_t arg_count = node->as.call.args.count;
+    if (arg_count != (size_t)fn_type->param_count)
+    {
+        error_exit(ERR_SEM_ARGS, node->line, "wrong number of arguments in function call");
+    }
+
+    /* evaluating args and checking compatibility */
+    for (size_t i = 0; i < arg_count; i++)
+    {
+        AstNode *arg_node = node->as.call.args.items[i];
+        Type *arg_type = check_expr(arg_node);
+        Type *param_type = fn_type->params[i];
+
+        /* TYPE_UNKNOWN param of built-in functions can accept any type */
+        if (param_type->kind != TYPE_UNKNOWN)
+        {
+            if (!type_assignable(param_type, arg_type))
+            {
+                error_exit(ERR_SEM_ARGS, node->line, "incompatible type of argument %zu", i + 1);
+            }
+        }
+    }
+
+    return fn_type->ret;
+}
+
+/*
  * Type checking of expressions (synthetic attribute = E.type in AST).
  * After finding type of an expression it saves it into node.
  */
@@ -387,6 +435,9 @@ static Type *check_expr(AstNode *node)
         break;
     case NODE_BINOP:
         expr_type = check_binop(node);
+        break;
+    case NODE_CALL:
+        expr_type = check_call(node);
         break;
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown expression node");
