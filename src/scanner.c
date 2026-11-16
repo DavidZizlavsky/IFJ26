@@ -5,6 +5,8 @@
  * @brief Scanner
  *
  * @author David Žižlavský
+ * 
+ * @note Code for indentation layer was co-writen by AI
  */
 
 #include "scanner.h"
@@ -14,7 +16,7 @@
 #include "error.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdbool.h>
+#include <string.h>
 
 // File descriptor
 static FILE *input;
@@ -73,6 +75,9 @@ static bool token_is_stashed;
 // Stashed token
 static Token token_stashed;
 
+// At the end of comment block the line mustnt contain token
+static bool line_must_end;
+
 static int read_char(void)
 {
     int ch = symbol_stack_count > 0 ? symbol_stack[--symbol_stack_count] : getc(input);
@@ -102,6 +107,7 @@ void scanner_init(FILE *stream)
     bracket_depth = 0;
     dedents_left = 0;
     token_is_stashed = false;
+    line_must_end = false;
     if (!dstr_init(&lexeme)) 
         error_exit(ERR_INTERNAL, 0, "dstr_init failed in scanner_init");
 }
@@ -284,6 +290,8 @@ static Token scan_token(void)
     FsmState state = FSM_START;
     dstr_clear(&lexeme);
     int start_line = line;
+    int comment_depth = 0;
+    bool is_slash_last_symbol = false;
 
     while (true)
     {
@@ -302,20 +310,49 @@ static Token scan_token(void)
             if (bracket_depth > 0)
                 continue;
             
-            bool skip_token = line_has_token;
-            line_has_token = false;
             line_indent = 0;
             indent_has_tab = false;
             indent_scanning = true;
             start_line = line;
+            line_must_end = false;
 
-            if (skip_token)
+            if (line_has_token)
+            {
+                line_has_token = false;
                 return scanner_make_token(TOKEN_EOL, line - 1);
+            }
 
+            line_has_token = false;
             continue;
         }
 
         FsmState next = fsm_next(state, ch);
+
+        // Detect nested comment
+        if (state == FSM_COMMENT_BLOCK)
+        {
+            if (is_slash_last_symbol && ch == '*')
+            {
+                comment_depth++;
+                next = FSM_COMMENT_BLOCK;
+                is_slash_last_symbol = false;
+            }
+            else
+            {
+                is_slash_last_symbol = ch == '/';
+            }
+        }
+        else
+        {
+            is_slash_last_symbol = false;
+        }
+
+        // Unclosed nested comment
+        if (next == FSM_COMMENT_BLOCK_END2 && comment_depth > 0)
+        {
+            comment_depth--;
+            next = FSM_COMMENT_BLOCK;
+        }
 
         if (next != FSM_START)
         {
@@ -325,6 +362,21 @@ static Token scan_token(void)
         if (next == FSM_NONE)
         {
             unread_char(ch);
+
+            if (state == FSM_COMMENT_BLOCK_END2 && bracket_depth == 0 && strchr(lexeme.data, '\n') != NULL)
+            {
+                // Block comment acts as EOL
+                dstr_clear(&lexeme);
+                state = FSM_START;
+                line_must_end = true;
+                if (line_has_token)
+                {
+                    line_has_token = false;
+                    return scanner_make_token(TOKEN_EOL, line);
+                }
+                start_line = line;
+                continue;
+            }
 
             if (state == FSM_COMMENT_LINE || state == FSM_COMMENT_BLOCK_END2)
             {
@@ -395,6 +447,11 @@ static Token next_token(void)
         return token;
     }
 
+    if (line_must_end)
+    {
+        error_exit(ERR_LEX, token.line, "Token after multi-line block comment");
+    }
+
     if (token.type == TOKEN_BRACKET_LEFT)
     {
         bracket_depth++;
@@ -419,6 +476,8 @@ static Token next_token(void)
     int top = indent_stack[indent_stack_count];
     if (line_indent > top)
     {
+        if (indent_stack_count >= INDENT_STACK_MAX - 1)
+            error_exit(ERR_INTERNAL, line, "Indent stack limit");
         indent_stack_count++;
         indent_stack[indent_stack_count] = line_indent;
         token_stashed = token;
