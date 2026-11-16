@@ -2,7 +2,7 @@
  * Project: IFJ26
  *
  * @file ast.h
- * @brief Abstract Syntax Tree 
+ * @brief Abstract Syntax Tree
  *
  * @author Daniel Forman
  */
@@ -10,15 +10,16 @@
 #ifndef AST_H
 #define AST_H
 
+#include "token.h"
+#include "types.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
-#include "token.h"
-#include "types.h"
 
 struct SymData;
 
-typedef enum {
+typedef enum
+{
     NODE_INT_LIT,
     NODE_DOUBLE_LIT,
     NODE_STRING_LIT,
@@ -48,13 +49,15 @@ typedef enum {
 
 typedef struct AstNode AstNode;
 
-typedef struct {
+typedef struct
+{
     AstNode **items;
     size_t count;
     size_t cap;
 } NodeList;
 
-struct AstNode {
+struct AstNode
+{
     NodeKind kind;
     int line;
     Type *type;
@@ -65,43 +68,50 @@ struct AstNode {
         char *s;
         bool b;
 
-        struct {
+        struct
+        {
             char *name;
             struct SymData *sym;
         } var;
 
-        struct {
+        struct
+        {
             TokenType op;
             AstNode *left;
             AstNode *right;
         } binop;
 
-        struct {
+        struct
+        {
             TokenType op;
             AstNode *operand;
         } unop;
 
-        struct {
+        struct
+        {
             char *name;
             AstNode *callee;
             NodeList args;
         } call;
 
-        struct {
+        struct
+        {
             AstNode *target;
             char *member_name;
             NodeList args;
             bool is_call;
         } member;
 
-        struct {
+        struct
+        {
             NodeList params;
             Type *ret_type;
             AstNode *body;
             char *cg_label;
         } lambda;
 
-        struct {
+        struct
+        {
             char *name;
             bool is_var;
             Type *declared;
@@ -109,31 +119,36 @@ struct AstNode {
             struct SymData *sym;
         } var_def;
 
-        struct {
+        struct
+        {
             char *name;
             Type *type;
             struct SymData *sym;
         } param;
 
-        struct {
+        struct
+        {
             char *name;
             AstNode *value;
             struct SymData *sym;
         } assign;
 
-        struct {
+        struct
+        {
             AstNode *cond;
             AstNode *then_b;
             AstNode *else_b;
             bool is_expr;
         } if_stmt;
 
-        struct {
+        struct
+        {
             AstNode *cond;
             AstNode *body;
         } while_stmt;
 
-        struct {
+        struct
+        {
             char *iter_name;
             AstNode *iterable;
             AstNode *from;
@@ -145,14 +160,16 @@ struct AstNode {
             struct SymData *sym;
         } for_stmt;
 
-        struct {
+        struct
+        {
             AstNode *value;
         } ret;
 
         NodeList block;
         NodeList program;
 
-        struct {
+        struct
+        {
             char *name;
             NodeList params;
             Type *ret_type;

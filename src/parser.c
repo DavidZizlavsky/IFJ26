@@ -7,9 +7,9 @@
  */
 
 #include "parser.h"
-#include "scanner.h"
 #include "error.h"
 #include "expr.h"
+#include "scanner.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,15 +19,18 @@ static Token current_token;
 /**
  * @brief Advances to the next token from the lexical analyzer.
  */
-static void next_tok(void) {
+static void next_tok(void)
+{
     current_token = scanner_next();
 }
 
 /**
  * @brief Skips any consecutive end-of-line (EOL) tokens.
  */
-static void skip_eols(void) {
-    while (current_token.type == TOKEN_EOL) {
+static void skip_eols(void)
+{
+    while (current_token.type == TOKEN_EOL)
+    {
         next_tok();
     }
 }
@@ -38,8 +41,10 @@ static void skip_eols(void) {
  * @param type Token type to check against the current token.
  * @return true if the token matched and was consumed, false otherwise.
  */
-static bool accept(TokenType type) {
-    if (current_token.type == type) {
+static bool accept(TokenType type)
+{
+    if (current_token.type == type)
+    {
         next_tok();
         return true;
     }
@@ -55,9 +60,10 @@ static bool accept(TokenType type) {
  * @param kw Expected string literal of the contextual keyword.
  * @return true if matched and consumed, false otherwise.
  */
-static bool accept_contextual_kw(const char *kw) {
-    if (current_token.type == TOKEN_ID && current_token.value.s != NULL &&
-        strcmp(current_token.value.s, kw) == 0) {
+static bool accept_contextual_kw(const char *kw)
+{
+    if (current_token.type == TOKEN_ID && current_token.value.s != NULL && strcmp(current_token.value.s, kw) == 0)
+    {
         free(current_token.value.s);
         next_tok();
         return true;
@@ -73,8 +79,10 @@ static bool accept_contextual_kw(const char *kw) {
  * @param type Expected token type.
  * @param msg Error description shown when the token does not match.
  */
-static void expect(TokenType type, const char *msg) {
-    if (current_token.type != type) {
+static void expect(TokenType type, const char *msg)
+{
+    if (current_token.type != type)
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Syntax error - expected: %s", msg);
     }
     next_tok();
@@ -86,11 +94,15 @@ static void expect(TokenType type, const char *msg) {
  * Consumes EOL or semicolon tokens along with any trailing empty lines.
  * Exits with a syntax error if no valid statement delimiter is present.
  */
-static void expect_stmt_end(void) {
-    if (current_token.type == TOKEN_EOL || current_token.type == TOKEN_SEMICOLON) {
+static void expect_stmt_end(void)
+{
+    if (current_token.type == TOKEN_EOL || current_token.type == TOKEN_SEMICOLON)
+    {
         next_tok();
         skip_eols();
-    } else if (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF) {
+    }
+    else if (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF)
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Missing EOL or semicolon");
     }
 }
@@ -104,32 +116,34 @@ static AstNode *parse_block(void);
  *
  * @return Pointer to the corresponding Type structure.
  */
-static Type *parse_type(void) {
+static Type *parse_type(void)
+{
     Type *parsed_type = NULL;
 
-    switch (current_token.type) {
-        case TOKEN_KW_BOOLEAN:
-            parsed_type = type_basic(TYPE_BOOL);
-            next_tok();
-            break;
-        case TOKEN_KW_DOUBLE:
-            parsed_type = type_basic(TYPE_DOUBLE);
-            next_tok();
-            break;
-        case TOKEN_KW_INT:
-            parsed_type = type_basic(TYPE_INT);
-            next_tok();
-            break;
-        case TOKEN_KW_STRING:
-            parsed_type = type_basic(TYPE_STRING);
-            next_tok();
-            break;
-        case TOKEN_KW_UNIT:
-            parsed_type = type_basic(TYPE_UNIT);
-            next_tok();
-            break;
-        default:
-            error_exit(ERR_SYNTAX, current_token.line, "Invalid type identifier");
+    switch (current_token.type)
+    {
+    case TOKEN_KW_BOOLEAN:
+        parsed_type = type_basic(TYPE_BOOL);
+        next_tok();
+        break;
+    case TOKEN_KW_DOUBLE:
+        parsed_type = type_basic(TYPE_DOUBLE);
+        next_tok();
+        break;
+    case TOKEN_KW_INT:
+        parsed_type = type_basic(TYPE_INT);
+        next_tok();
+        break;
+    case TOKEN_KW_STRING:
+        parsed_type = type_basic(TYPE_STRING);
+        next_tok();
+        break;
+    case TOKEN_KW_UNIT:
+        parsed_type = type_basic(TYPE_UNIT);
+        next_tok();
+        break;
+    default:
+        error_exit(ERR_SYNTAX, current_token.line, "Invalid type identifier");
     }
 
     return parsed_type;
@@ -143,11 +157,15 @@ static Type *parse_type(void) {
  *
  * @return Pointer to the parsed block or statement AST node.
  */
-static AstNode *parse_block_or_stmt(void) {
-    if (current_token.type == TOKEN_EOL) {
+static AstNode *parse_block_or_stmt(void)
+{
+    if (current_token.type == TOKEN_EOL)
+    {
         skip_eols();
         return parse_block();
-    } else {
+    }
+    else
+    {
         return parse_stmt();
     }
 }
@@ -157,20 +175,24 @@ static AstNode *parse_block_or_stmt(void) {
  *
  * @return Pointer to the newly allocated NODE_BLOCK AST node.
  */
-static AstNode *parse_block(void) {
+static AstNode *parse_block(void)
+{
     int start_line = current_token.line;
     expect(TOKEN_INDENT, "indented block");
 
     AstNode *block_node = ast_new(NODE_BLOCK, start_line);
-    if (!block_node) {
+    if (!block_node)
+    {
         error_exit(ERR_INTERNAL, start_line, "Malloc failed for block");
     }
     nodelist_init(&block_node->as.block);
 
     skip_eols();
-    while (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF) {
+    while (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF)
+    {
         AstNode *statement = parse_stmt();
-        if (!nodelist_push(&block_node->as.block, statement)) {
+        if (!nodelist_push(&block_node->as.block, statement))
+        {
             error_exit(ERR_INTERNAL, current_token.line, "List allocation error");
         }
         skip_eols();
@@ -187,19 +209,22 @@ static AstNode *parse_block(void) {
  *
  * @return Pointer to the newly created NODE_VAR_DEF AST node.
  */
-static AstNode *parse_var_def(void) {
+static AstNode *parse_var_def(void)
+{
     int var_line = current_token.line;
     bool is_mutable = (current_token.type == TOKEN_KW_VAR);
     next_tok();
 
-    if (current_token.type != TOKEN_ID) {
+    if (current_token.type != TOKEN_ID)
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Variable name expected");
     }
     char *v_name = current_token.value.s;
     next_tok();
 
     Type *decl_type = NULL;
-    if (accept(TOKEN_COLON)) {
+    if (accept(TOKEN_COLON))
+    {
         decl_type = parse_type();
     }
 
@@ -207,7 +232,8 @@ static AstNode *parse_var_def(void) {
     AstNode *init_expr = parse_expr();
 
     AstNode *var_node = ast_new(NODE_VAR_DEF, var_line);
-    if (!var_node) {
+    if (!var_node)
+    {
         error_exit(ERR_INTERNAL, var_line, "Malloc failed");
     }
     var_node->as.var_def.name = v_name;
@@ -224,7 +250,8 @@ static AstNode *parse_var_def(void) {
  *
  * @return Pointer to the newly created NODE_IF AST node.
  */
-static AstNode *parse_if(void) {
+static AstNode *parse_if(void)
+{
     int if_line = current_token.line;
     expect(TOKEN_KW_IF, "'if'");
 
@@ -235,16 +262,21 @@ static AstNode *parse_if(void) {
     AstNode *else_branch = NULL;
 
     skip_eols();
-    if (accept(TOKEN_KW_ELSE)) {
-        if (current_token.type == TOKEN_KW_IF) {
+    if (accept(TOKEN_KW_ELSE))
+    {
+        if (current_token.type == TOKEN_KW_IF)
+        {
             else_branch = parse_if();
-        } else {
+        }
+        else
+        {
             else_branch = parse_block_or_stmt();
         }
     }
 
     AstNode *if_node = ast_new(NODE_IF, if_line);
-    if (!if_node) {
+    if (!if_node)
+    {
         error_exit(ERR_INTERNAL, if_line, "Malloc failed");
     }
     if_node->as.if_stmt.cond = condition;
@@ -260,7 +292,8 @@ static AstNode *parse_if(void) {
  *
  * @return Pointer to the newly created NODE_WHILE AST node.
  */
-static AstNode *parse_while(void) {
+static AstNode *parse_while(void)
+{
     int w_line = current_token.line;
     expect(TOKEN_KW_WHILE, "'while'");
 
@@ -270,7 +303,8 @@ static AstNode *parse_while(void) {
     AstNode *w_body = parse_block_or_stmt();
 
     AstNode *w_node = ast_new(NODE_WHILE, w_line);
-    if (!w_node) {
+    if (!w_node)
+    {
         error_exit(ERR_INTERNAL, w_line, "Malloc failed");
     }
     w_node->as.while_stmt.cond = w_cond;
@@ -286,11 +320,13 @@ static AstNode *parse_while(void) {
  *
  * @return Pointer to the newly created NODE_FOR AST node.
  */
-static AstNode *parse_for(void) {
+static AstNode *parse_for(void)
+{
     int f_line = current_token.line;
     expect(TOKEN_KW_FOR, "'for'");
 
-    if (current_token.type != TOKEN_ID) {
+    if (current_token.type != TOKEN_ID)
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Loop variable name expected");
     }
     char *iter_name = current_token.value.s;
@@ -301,30 +337,39 @@ static AstNode *parse_for(void) {
     AstNode *from_expr = parse_expr();
 
     bool inclusive_flag = true;
-    if (accept_contextual_kw("to")) {
+    if (accept_contextual_kw("to"))
+    {
         inclusive_flag = true;
-    } else if (accept_contextual_kw("until")) {
+    }
+    else if (accept_contextual_kw("until"))
+    {
         inclusive_flag = false;
-    } else {
+    }
+    else
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Expected 'to' or 'until' in for loop");
     }
 
     AstNode *to_expr = parse_expr();
 
     AstNode *step_expr = NULL;
-    if (accept_contextual_kw("by")) {
+    if (accept_contextual_kw("by"))
+    {
         step_expr = parse_expr();
     }
 
     AstNode *f_node = ast_new(NODE_FOR, f_line);
-    if (!f_node) {
+    if (!f_node)
+    {
         error_exit(ERR_INTERNAL, f_line, "Malloc failed");
     }
     nodelist_init(&f_node->as.for_stmt.guards);
 
-    while (accept(TOKEN_KW_IF)) {
+    while (accept(TOKEN_KW_IF))
+    {
         AstNode *guard_cond = parse_expr();
-        if (!nodelist_push(&f_node->as.for_stmt.guards, guard_cond)) {
+        if (!nodelist_push(&f_node->as.for_stmt.guards, guard_cond))
+        {
             error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
         }
     }
@@ -349,18 +394,21 @@ static AstNode *parse_for(void) {
  *
  * @return Pointer to the newly created NODE_RETURN AST node.
  */
-static AstNode *parse_return(void) {
+static AstNode *parse_return(void)
+{
     int ret_line = current_token.line;
     expect(TOKEN_KW_RETURN, "'return'");
 
     AstNode *ret_val = NULL;
     if (current_token.type != TOKEN_EOL && current_token.type != TOKEN_SEMICOLON &&
-        current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF) {
+        current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF)
+    {
         ret_val = parse_expr();
     }
 
     AstNode *r_node = ast_new(NODE_RETURN, ret_line);
-    if (!r_node) {
+    if (!r_node)
+    {
         error_exit(ERR_INTERNAL, ret_line, "Malloc failed");
     }
     r_node->as.ret.value = ret_val;
@@ -377,53 +425,57 @@ static AstNode *parse_return(void) {
  *
  * @return Pointer to the parsed statement AST node.
  */
-static AstNode *parse_stmt(void) {
-    switch (current_token.type) {
-        case TOKEN_KW_VAL:
-        case TOKEN_KW_VAR:
-            return parse_var_def();
+static AstNode *parse_stmt(void)
+{
+    switch (current_token.type)
+    {
+    case TOKEN_KW_VAL:
+    case TOKEN_KW_VAR:
+        return parse_var_def();
 
-        case TOKEN_KW_IF:
-            return parse_if();
+    case TOKEN_KW_IF:
+        return parse_if();
 
-        case TOKEN_KW_WHILE:
-            return parse_while();
+    case TOKEN_KW_WHILE:
+        return parse_while();
 
-        case TOKEN_KW_FOR:
-            return parse_for();
+    case TOKEN_KW_FOR:
+        return parse_for();
 
-        case TOKEN_KW_RETURN:
-            return parse_return();
+    case TOKEN_KW_RETURN:
+        return parse_return();
 
-        case TOKEN_ID: {
-            Token next_t = scanner_peek();
-            if (next_t.type == TOKEN_ASSIGN) {
-                int a_line = current_token.line;
-                char *a_name = current_token.value.s;
-                next_tok();
-                next_tok();
+    case TOKEN_ID: {
+        Token next_t = scanner_peek();
+        if (next_t.type == TOKEN_ASSIGN)
+        {
+            int a_line = current_token.line;
+            char *a_name = current_token.value.s;
+            next_tok();
+            next_tok();
 
-                AstNode *a_val = parse_expr();
-                AstNode *a_node = ast_new(NODE_ASSIGN, a_line);
-                if (!a_node) {
-                    error_exit(ERR_INTERNAL, a_line, "Malloc failed");
-                }
-                a_node->as.assign.name = a_name;
-                a_node->as.assign.value = a_val;
-
-                expect_stmt_end();
-                return a_node;
+            AstNode *a_val = parse_expr();
+            AstNode *a_node = ast_new(NODE_ASSIGN, a_line);
+            if (!a_node)
+            {
+                error_exit(ERR_INTERNAL, a_line, "Malloc failed");
             }
-            AstNode *expression = parse_expr();
-            expect_stmt_end();
-            return expression;
-        }
+            a_node->as.assign.name = a_name;
+            a_node->as.assign.value = a_val;
 
-        default: {
-            AstNode *expression = parse_expr();
             expect_stmt_end();
-            return expression;
+            return a_node;
         }
+        AstNode *expression = parse_expr();
+        expect_stmt_end();
+        return expression;
+    }
+
+    default: {
+        AstNode *expression = parse_expr();
+        expect_stmt_end();
+        return expression;
+    }
     }
 }
 
@@ -432,12 +484,14 @@ static AstNode *parse_stmt(void) {
  *
  * @return Pointer to the newly created NODE_PARAM AST node.
  */
-static AstNode *parse_param(void) {
+static AstNode *parse_param(void)
+{
     int param_line = current_token.line;
-    if (current_token.type != TOKEN_ID) {
+    if (current_token.type != TOKEN_ID)
+    {
         error_exit(ERR_SYNTAX, param_line, "Parameter name missing");
     }
-    
+
     char *param_name = current_token.value.s;
     next_tok();
 
@@ -445,10 +499,11 @@ static AstNode *parse_param(void) {
     Type *param_type = parse_type();
 
     AstNode *p_node = ast_new(NODE_PARAM, param_line);
-    if (!p_node) {
+    if (!p_node)
+    {
         error_exit(ERR_INTERNAL, param_line, "Malloc failed");
     }
-    
+
     p_node->as.param.name = param_name;
     p_node->as.param.type = param_type;
 
@@ -464,32 +519,39 @@ static AstNode *parse_param(void) {
  * @param is_main Indicates whether the function is preceded by the `@main` annotation.
  * @return Pointer to the newly created NODE_FUNC_DEF AST node.
  */
-static AstNode *parse_func_def(bool is_main) {
+static AstNode *parse_func_def(bool is_main)
+{
     int def_line = current_token.line;
     expect(TOKEN_KW_DEF, "'def'");
 
-    if (current_token.type != TOKEN_ID) {
+    if (current_token.type != TOKEN_ID)
+    {
         error_exit(ERR_SYNTAX, current_token.line, "Function name missing");
     }
     char *func_name = current_token.value.s;
     next_tok();
 
     AstNode *func_node = ast_new(NODE_FUNC_DEF, def_line);
-    if (!func_node) {
+    if (!func_node)
+    {
         error_exit(ERR_INTERNAL, def_line, "Malloc failed");
     }
     nodelist_init(&func_node->as.func.params);
 
     expect(TOKEN_BRACKET_LEFT, "'('");
-    if (current_token.type != TOKEN_BRACKET_RIGHT) {
+    if (current_token.type != TOKEN_BRACKET_RIGHT)
+    {
         AstNode *first_param = parse_param();
-        if (!nodelist_push(&func_node->as.func.params, first_param)) {
+        if (!nodelist_push(&func_node->as.func.params, first_param))
+        {
             error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
         }
-        
-        while (accept(TOKEN_COMMA)) {
+
+        while (accept(TOKEN_COMMA))
+        {
             AstNode *next_param = parse_param();
-            if (!nodelist_push(&func_node->as.func.params, next_param)) {
+            if (!nodelist_push(&func_node->as.func.params, next_param))
+            {
                 error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
             }
         }
@@ -498,8 +560,9 @@ static AstNode *parse_func_def(bool is_main) {
 
     Type *returned_type = NULL;
     bool has_explicit_ret = false;
-    
-    if (accept(TOKEN_COLON)) {
+
+    if (accept(TOKEN_COLON))
+    {
         returned_type = parse_type();
         has_explicit_ret = true;
     }
@@ -525,20 +588,25 @@ static AstNode *parse_func_def(bool is_main) {
  *
  * @return Pointer to the root NODE_PROGRAM AST node representing the entire source file.
  */
-AstNode *parse_program(void) {
+AstNode *parse_program(void)
+{
     next_tok();
     skip_eols();
 
     AstNode *root_node = ast_new(NODE_PROGRAM, current_token.line);
-    if (!root_node) {
+    if (!root_node)
+    {
         error_exit(ERR_INTERNAL, current_token.line, "Malloc failed");
     }
     nodelist_init(&root_node->as.program);
 
-    while (current_token.type == TOKEN_KW_IMPORT) {
+    while (current_token.type == TOKEN_KW_IMPORT)
+    {
         next_tok();
-        while (current_token.type != TOKEN_EOL && current_token.type != TOKEN_EOF) {
-            if (current_token.type == TOKEN_ID || current_token.type == TOKEN_STRING_LITERAL) {
+        while (current_token.type != TOKEN_EOL && current_token.type != TOKEN_EOF)
+        {
+            if (current_token.type == TOKEN_ID || current_token.type == TOKEN_STRING_LITERAL)
+            {
                 free(current_token.value.s);
             }
             next_tok();
@@ -546,19 +614,25 @@ AstNode *parse_program(void) {
         skip_eols();
     }
 
-    while (current_token.type != TOKEN_EOF) {
+    while (current_token.type != TOKEN_EOF)
+    {
         bool main_flag = false;
-        if (accept(TOKEN_MAIN)) {
+        if (accept(TOKEN_MAIN))
+        {
             main_flag = true;
             skip_eols();
         }
 
-        if (current_token.type == TOKEN_KW_DEF) {
+        if (current_token.type == TOKEN_KW_DEF)
+        {
             AstNode *new_func = parse_func_def(main_flag);
-            if (!nodelist_push(&root_node->as.program, new_func)) {
+            if (!nodelist_push(&root_node->as.program, new_func))
+            {
                 error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
             }
-        } else {
+        }
+        else
+        {
             error_exit(ERR_SYNTAX, current_token.line, "Expected 'def'");
         }
         skip_eols();

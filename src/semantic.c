@@ -5,17 +5,17 @@
  * @brief Semantic analysis functions
  *
  * @author Josef Jindra
-*/
+ */
 
-#include <stdlib.h>
-#include <string.h>
 #include "semantic.h"
 #include "ast.h"
-#include "symtable.h"
 #include "error.h"
+#include "symtable.h"
+#include <stdlib.h>
+#include <string.h>
 
 /**
- * Stack of symbol tables 
+ * Stack of symbol tables
  * bottom one is the one which holds the functions
  * top one is the analyzed function scope
  */
@@ -428,7 +428,7 @@ static void check_var_def(AstNode *node)
     }
     else
     {
-        /* explicit type annotation => check compatibility (including Int -> Double) 
+        /* explicit type annotation => check compatibility (including Int -> Double)
          * not compatible => error 6
          */
         if (!type_assignable(decl_type, init_type))

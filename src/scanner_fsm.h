@@ -15,7 +15,8 @@
 /**
  * @brief Enum of all scanner FSM's states
  */
-typedef enum {
+typedef enum
+{
     FSM_NONE = -1,
     FSM_START,
     FSM_ID_START,
@@ -79,9 +80,9 @@ typedef enum {
 
 /**
  * @brief Makes one step through FSM
- * 
+ *
  * @note Input parameter is of type int instead of char because of EOF
- * 
+ *
  * @param state Previous state in FSM
  * @param input Input to be processed
  * @return New state from FSM
@@ -90,7 +91,7 @@ FsmState fsm_next(FsmState state, int input);
 
 /**
  * @brief Checks if FSM's state is final
- * 
+ *
  * @param state State of FSM
  * @return True if it is final, false if not
  */

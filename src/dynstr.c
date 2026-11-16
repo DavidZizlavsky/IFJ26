@@ -96,9 +96,9 @@ bool dstr_append(DynStr *s, const char *str)
 
 bool dstr_pop_chars_from_beg(DynStr *s, size_t count)
 {
-    if (count == 0) 
+    if (count == 0)
         return true;
-    
+
     if (count > s->len)
         return false;
 
@@ -112,9 +112,9 @@ bool dstr_pop_chars_from_beg(DynStr *s, size_t count)
 
 bool dstr_pop_chars_from_end(DynStr *s, size_t count)
 {
-    if (count == 0) 
+    if (count == 0)
         return true;
-    
+
     if (count > s->len)
         return false;
 

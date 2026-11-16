@@ -5,11 +5,11 @@
  * @brief Unit tests for scanner util functions
  */
 
-#include <stdio.h>
-#include <stdbool.h>
-#include <string.h>
 #include "scanner_util.h"
 #include "test.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 
 // True if the result is as expected
 static bool test_compare_decoded(const char *string, const char *expected)

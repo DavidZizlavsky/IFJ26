@@ -11,11 +11,11 @@
  *
  */
 
+#include "symtable.h"
+#include "dynstr.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include "symtable.h"
-#include "dynstr.h"
 
 /*
  * Its appropriate dimensioning size of mapping field TRP, so if is even to prime number
@@ -36,7 +36,6 @@
  * approximately 0.6 - 0.7.
  */
 #define SYMTABLE_MAX_FILL 0.6
-
 
 /* Unique id for symbol. to prevent collision */
 static int symtable_next_id = 0;
@@ -322,7 +321,7 @@ bool scope_push(ScopeStack *stack)
  */
 void scope_pop(ScopeStack *stack)
 {
-    if (!stack|| !stack->top)
+    if (!stack || !stack->top)
     {
         return; /* empty stack = Pop has no effect */
     }

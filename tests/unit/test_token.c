@@ -4,11 +4,11 @@
  * @file test_token.c
  * @brief Unit tests for tokens
  */
- 
-#include <string.h>
-#include <stdlib.h>
-#include "token.h"
+
 #include "test.h"
+#include "token.h"
+#include <stdlib.h>
+#include <string.h>
 
 // String should be freed
 static void test_free_string_method_for_id(void)
