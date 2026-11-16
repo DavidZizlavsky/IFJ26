@@ -48,6 +48,8 @@ double scanner_parse_double_literal(const char *input);
  * 
  * @note Input string must be trimmed and valid
  * 
+ * @note DynStr* output parameter is initialized in this function
+ * 
  * @param input Cleaned string that will be decoded
  * @param output Result will be outputted to this DynStr
  * @return True if decoding was successfull, false on escaping fail
