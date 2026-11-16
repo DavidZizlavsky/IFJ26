@@ -7,10 +7,10 @@
  * AI: Claude (Anthropic), prompt: "Jak si udělat testovací rozhraní pro symtable"
  */
 
-#include <stdio.h>
-#include <string.h>
 #include "symtable.h"
 #include "test.h"
+#include <stdio.h>
+#include <string.h>
 
 static void test_empty(void)
 {
@@ -83,12 +83,14 @@ static void test_many_items(void)
     CHECK(symtable_insert(t, "first", &d));
     SymData *first = symtable_find(t, "first");
 
-    for (int i = 0; i < 2000; i++) {
+    for (int i = 0; i < 2000; i++)
+    {
         snprintf(name, sizeof name, "var_%d", i);
         d.defined = (i % 2 == 0);
         CHECK(symtable_insert(t, name, &d));
     }
-    for (int i = 0; i < 2000; i++) {
+    for (int i = 0; i < 2000; i++)
+    {
         snprintf(name, sizeof name, "var_%d", i);
         SymData *s = symtable_find(t, name);
         CHECK(s != NULL);

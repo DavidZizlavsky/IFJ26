@@ -11,7 +11,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-typedef enum {
+typedef enum
+{
     TYPE_UNKNOWN,
     TYPE_INT,
     TYPE_DOUBLE,
@@ -21,9 +22,10 @@ typedef enum {
     TYPE_FUNC
 } TypeKind;
 
-typedef struct Type {
+typedef struct Type
+{
     TypeKind kind;
-    
+
     struct Type **params;
     int param_count;
     struct Type *ret;

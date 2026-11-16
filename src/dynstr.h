@@ -10,13 +10,14 @@
 #ifndef DYNSTR_H
 #define DYNSTR_H
 
-#include <stddef.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /**
  * @brief Dynamic string data structure
  */
-typedef struct {
+typedef struct
+{
     char *data;
     size_t len;
     size_t cap;

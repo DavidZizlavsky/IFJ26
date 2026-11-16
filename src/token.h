@@ -13,8 +13,9 @@
 /**
  * @brief Enum for all token types returned by scanner
  */
-typedef enum {
-    // Identifiers and literals 
+typedef enum
+{
+    // Identifiers and literals
     TOKEN_ID = 0, // Identifier
     TOKEN_INT_LITERAL,
     TOKEN_DOUBLE_LITERAL,
@@ -82,16 +83,17 @@ typedef enum {
     // Special tokens
     TOKEN_INDENT,
     TOKEN_DEDENT,
-    TOKEN_EOL,           // End of line
-    TOKEN_EOF,           // End of file
+    TOKEN_EOL, // End of line
+    TOKEN_EOF, // End of file
 
     // Keep EOF last in this enum for unit tests
 } TokenType;
 
 /**
- * @brief Token data structure 
+ * @brief Token data structure
  */
-typedef struct {
+typedef struct
+{
     TokenType type;
     union {
         long long i;

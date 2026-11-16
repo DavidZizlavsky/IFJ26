@@ -17,14 +17,14 @@
  * uvolnit paměť (semantic_free, ast_free, types_free_all) kvůli Valgrindu."
  */
 
- #include <stdio.h>
-#include <string.h>
 #include "ast.h"
 #include "dynstr.h"
 #include "semantic.h"
 #include "symtable.h"
-#include "types.h"
 #include "test.h"
+#include "types.h"
+#include <stdio.h>
+#include <string.h>
 
 /* ---------- helpers for building AST by hand ---------- */
 
@@ -159,11 +159,11 @@ static void test_variables_and_expressions(void)
     CHECK(a->as.var_def.sym != NULL);
     CHECK(a->as.var_def.sym->type->kind == TYPE_INT);
     CHECK(!a->as.var_def.sym->is_mutable);
-    CHECK(a->type->kind == TYPE_UNIT); 
+    CHECK(a->type->kind == TYPE_UNIT);
 
     CHECK(b->as.var_def.sym->type->kind == TYPE_DOUBLE);
     CHECK(b->as.var_def.sym->is_mutable);
-    CHECK(b->as.var_def.init->type->kind == TYPE_INT); 
+    CHECK(b->as.var_def.init->type->kind == TYPE_INT);
 
     CHECK(b_assign->as.assign.sym == b->as.var_def.sym);
     CHECK(b_assign->type->kind == TYPE_UNIT);
@@ -222,7 +222,7 @@ static void test_operator_types(void)
     CHECK(sum->type->kind == TYPE_DOUBLE);
     CHECK(neg->type->kind == TYPE_INT);
     CHECK(nested->type->kind == TYPE_DOUBLE);
-    CHECK(sum->as.binop.left->type->kind == TYPE_INT);   /* operands keep own types */
+    CHECK(sum->as.binop.left->type->kind == TYPE_INT); /* operands keep own types */
 
     semantic_free();
     ast_free(prog);
@@ -279,7 +279,7 @@ static void test_function_registration(void)
     CHECK(sym->type->param_count == 2);
     CHECK(sym->type->params[0]->kind == TYPE_INT);
     CHECK(sym->type->params[1]->kind == TYPE_DOUBLE);
-    CHECK(sym->type->ret->kind == TYPE_UNKNOWN);   /* inferred in pass 2 */
+    CHECK(sym->type->ret->kind == TYPE_UNKNOWN); /* inferred in pass 2 */
 
     CHECK(foo_body->type->kind == TYPE_INT);
     CHECK(foo_body->as.var.sym == a->as.param.sym);

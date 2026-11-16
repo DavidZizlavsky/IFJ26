@@ -11,8 +11,8 @@
 #ifndef SYMTABLE_H
 #define SYMTABLE_H
 
-#include <stdbool.h>
 #include "types.h"
+#include <stdbool.h>
 
 typedef struct SymTable SymTable;
 
@@ -23,7 +23,7 @@ typedef struct SymData
     Type *type;       /* Data type from types.h */
     bool defined;     /* True if already defined (not just declared) */
     bool is_mutable;  /* True if mutable (can be reassigned) */
-    int id;          /* Unique ID for the symbol (used for code generation) */
+    int id;           /* Unique ID for the symbol (used for code generation) */
     /* !! Ill add more attributes later !! */
 } SymData;
 

@@ -8,11 +8,11 @@
  */
 
 #include <stdbool.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 
-#include "codegen_util.h"
 #include "ast.h"
+#include "codegen_util.h"
 #include "error.h"
 #include "symtable.h"
 
@@ -24,15 +24,18 @@ void cg_fail(const AstNode *node, const char *message)
 
 bool cg_is_print(const AstNode *node)
 {
-    return node != NULL && node->kind == NODE_CALL && !cg_is_indirect_call(node) && strcmp(cg_get_call_name(node), "print") == 0;
+    return node != NULL && node->kind == NODE_CALL && !cg_is_indirect_call(node) &&
+           strcmp(cg_get_call_name(node), "print") == 0;
 }
 
 bool cg_is_indirect_call(const AstNode *node)
 {
     const AstNode *callee = node->as.call.callee;
 
-    if (callee == NULL) return false;
-    if (callee->kind != NODE_VAR) return true;
+    if (callee == NULL)
+        return false;
+    if (callee->kind != NODE_VAR)
+        return true;
 
     const SymData *sym = callee->as.var.sym;
     return sym != NULL && !sym->is_function;
@@ -46,7 +49,8 @@ bool cg_is_number(TypeKind kind)
 bool cg_is_valid_binop(TokenType op, bool strings)
 {
     bool allowed = op == TOKEN_EQUAL || op == TOKEN_NOT_EQUAL;
-    bool string_allowed = op == TOKEN_LESS_THAN || op == TOKEN_GREATER_THAN || op == TOKEN_LESS_OR_EQUAL || op == TOKEN_GREATER_OR_EQUAL;
+    bool string_allowed =
+        op == TOKEN_LESS_THAN || op == TOKEN_GREATER_THAN || op == TOKEN_LESS_OR_EQUAL || op == TOKEN_GREATER_OR_EQUAL;
     return allowed || (strings && string_allowed);
 }
 
@@ -61,8 +65,10 @@ void cg_generate_string(FILE *out, const char *value)
     for (size_t i = 0; value[i] != '\0'; i++) // loop until end of the string
     {
         unsigned char c = (unsigned char)value[i];
-        if (c <= 32 || c >= 127 || c == '#' || c == '\\') fprintf(out, "\\%03u", (unsigned)c); // For those char we need to use ASCII code
-        else fputc(c, out);
+        if (c <= 32 || c >= 127 || c == '#' || c == '\\')
+            fprintf(out, "\\%03u", (unsigned)c); // For those char we need to use ASCII code
+        else
+            fputc(c, out);
     }
 
     fputc('\n', out);
@@ -70,7 +76,8 @@ void cg_generate_string(FILE *out, const char *value)
 
 void cg_convert_numbers(GeneratorData *data, TypeKind expected, TypeKind current)
 {
-    if (expected != TYPE_DOUBLE || current != TYPE_INT) return;
+    if (expected != TYPE_DOUBLE || current != TYPE_INT)
+        return;
     fputs("INT2FLOATS\n", data->out);
 }
 
@@ -108,10 +115,12 @@ const char *cg_get_instruction(TokenType op, bool ints, bool *negate)
 
 const char *cg_get_call_name(const AstNode *node)
 {
-    if (node->as.call.name != NULL) return node->as.call.name;
+    if (node->as.call.name != NULL)
+        return node->as.call.name;
 
     const AstNode *callee = node->as.call.callee;
-    if (callee != NULL && callee->kind == NODE_VAR) return callee->as.var.name;
+    if (callee != NULL && callee->kind == NODE_VAR)
+        return callee->as.var.name;
 
     cg_fail(node, "Function name not found");
     return NULL;
@@ -121,13 +130,16 @@ const Type *cg_call_signature(const AstNode *node)
 {
     const AstNode *callee = node->as.call.callee;
 
-    if (callee == NULL) return NULL;
-    if (callee->type != NULL && callee->type->kind == TYPE_FUNC) return callee->type;
+    if (callee == NULL)
+        return NULL;
+    if (callee->type != NULL && callee->type->kind == TYPE_FUNC)
+        return callee->type;
 
     if (callee->kind == NODE_VAR && callee->as.var.sym != NULL)
     {
         const Type *type = callee->as.var.sym->type;
-        if (type != NULL && type->kind == TYPE_FUNC) return type;
+        if (type != NULL && type->kind == TYPE_FUNC)
+            return type;
     }
 
     return NULL;
@@ -147,34 +159,44 @@ static void cg_call_function(GeneratorData *data, const char *label)
 
 void cg_generate_member(GeneratorData *data, const AstNode *node)
 {
-    if (node == NULL || node->kind != NODE_MEMBER) cg_fail(node, "NODE_MEMBER is required");
+    if (node == NULL || node->kind != NODE_MEMBER)
+        cg_fail(node, "NODE_MEMBER is required");
 
     const AstNode *target = node->as.member.target;
     const char *name = node->as.member.member_name;
 
-    if (target == NULL || target->type == NULL || name == NULL) cg_fail(node, "Invalid member expression");
-    if (node->as.member.is_call || node->as.member.args.count != 0) cg_fail(node, "VALMEM does not support member arguments");
+    if (target == NULL || target->type == NULL || name == NULL)
+        cg_fail(node, "Invalid member expression");
+    if (node->as.member.is_call || node->as.member.args.count != 0)
+        cg_fail(node, "VALMEM does not support member arguments");
 
     TypeKind type = target->type->kind;
     const char *label = NULL;
 
-    if (strcmp(name, "toString") == 0) label = "$toStr";
-    else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE) label = "$toInt";
-    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE) label = "$floor";
-    else if (strcmp(name, "length") == 0 && type == TYPE_STRING) label = "$strLength";
-    else cg_fail(node, "Unsupported member or member type");
+    if (strcmp(name, "toString") == 0)
+        label = "$toStr";
+    else if (strcmp(name, "toInt") == 0 && type == TYPE_DOUBLE)
+        label = "$toInt";
+    else if (strcmp(name, "floor") == 0 && type == TYPE_DOUBLE)
+        label = "$floor";
+    else if (strcmp(name, "length") == 0 && type == TYPE_STRING)
+        label = "$strLength";
+    else
+        cg_fail(node, "Unsupported member or member type");
 
     cg_generate_instructions(data, target);
     cg_call_function(data, label);
 }
 
 /**
- * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
+ * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl
+ * vygenerovat všechny DEFVAR na začátku funkce."
  */
 static void cg_collect_local_node(NodeList *locals, AstNode *node);
 
 /**
- * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl vygenerovat všechny DEFVAR na začátku funkce."
+ * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl
+ * vygenerovat všechny DEFVAR na začátku funkce."
  */
 static void cg_collect_local_list(NodeList *locals, const NodeList *nodes)
 {
@@ -186,7 +208,8 @@ static void cg_collect_local_list(NodeList *locals, const NodeList *nodes)
 
 static void cg_collect_local_node(NodeList *locals, AstNode *node)
 {
-    if (node == NULL) return;
+    if (node == NULL)
+        return;
 
     if (node->kind == NODE_PARAM || node->kind == NODE_VAR_DEF || node->kind == NODE_FOR)
     {
@@ -244,7 +267,8 @@ static void cg_collect_local_node(NodeList *locals, AstNode *node)
         break;
 
     case NODE_CALL:
-        if (cg_is_indirect_call(node) && !nodelist_push(locals, node)) cg_fail(node, "Could not collect indirect call");
+        if (cg_is_indirect_call(node) && !nodelist_push(locals, node))
+            cg_fail(node, "Could not collect indirect call");
         cg_collect_local_node(locals, node->as.call.callee);
         cg_collect_local_list(locals, &node->as.call.args);
         break;
@@ -263,10 +287,13 @@ NodeList cg_collect_locals(const AstNode *node)
 {
     NodeList variables;
     nodelist_init(&variables);
-    if (node->kind == NODE_LAMBDA) {
+    if (node->kind == NODE_LAMBDA)
+    {
         cg_collect_local_list(&variables, &node->as.lambda.params);
         cg_collect_local_node(&variables, node->as.lambda.body);
-    } else {
+    }
+    else
+    {
         cg_collect_local_list(&variables, &node->as.func.params);
         cg_collect_local_node(&variables, node->as.func.body);
     }
@@ -299,7 +326,8 @@ SymData *cg_get_local_symbol(const AstNode *node)
         break;
     }
 
-    if (sym == NULL || sym->name == NULL) cg_fail(node, "Missing variable symbol");
+    if (sym == NULL || sym->name == NULL)
+        cg_fail(node, "Missing variable symbol");
 
     return sym;
 }
@@ -526,43 +554,43 @@ void cg_generate_built_in_functions(GeneratorData *data)
 
     // Internal VALMEM helper: floor(value: Double): Double
     fputs("LABEL $floor\n"
-      "PUSHFRAME\n"
-      "DEFVAR LF@$cg$value\n"
-      "DEFVAR LF@$cg$result\n"
-      "DEFVAR LF@$cg$cond\n"
-      "POPS LF@$cg$value\n"
+          "PUSHFRAME\n"
+          "DEFVAR LF@$cg$value\n"
+          "DEFVAR LF@$cg$result\n"
+          "DEFVAR LF@$cg$cond\n"
+          "POPS LF@$cg$value\n"
 
-      // Preserve NaN and signed zero.
-      "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
-      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@false\n"
-      "EQ LF@$cg$cond LF@$cg$value float@0x0p+0\n"
-      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+          // Preserve NaN and signed zero.
+          "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@false\n"
+          "EQ LF@$cg$cond LF@$cg$value float@0x0p+0\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-      // Values with magnitude above 2^52 have no fractional part.
-      "GT LF@$cg$cond LF@$cg$value float@0x1p+52\n"
-      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
-      "LT LF@$cg$cond LF@$cg$value float@-0x1p+52\n"
-      "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+          // Values with magnitude above 2^52 have no fractional part.
+          "GT LF@$cg$cond LF@$cg$value float@0x1p+52\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
+          "LT LF@$cg$cond LF@$cg$value float@-0x1p+52\n"
+          "JUMPIFEQ $cg$floor_original LF@$cg$cond bool@true\n"
 
-      // Truncate and convert back to Double.
-      "PUSHS LF@$cg$value\n"
-      "FLOAT2INTS\n"
-      "INT2FLOATS\n"
-      "POPS LF@$cg$result\n"
+          // Truncate and convert back to Double.
+          "PUSHS LF@$cg$value\n"
+          "FLOAT2INTS\n"
+          "INT2FLOATS\n"
+          "POPS LF@$cg$result\n"
 
-      // Subtract one when truncation rounded a negative value up.
-      "LT LF@$cg$cond LF@$cg$value LF@$cg$result\n"
-      "JUMPIFEQ $cg$floor_done LF@$cg$cond bool@false\n"
-      "SUB LF@$cg$result LF@$cg$result float@0x1p+0\n"
+          // Subtract one when truncation rounded a negative value up.
+          "LT LF@$cg$cond LF@$cg$value LF@$cg$result\n"
+          "JUMPIFEQ $cg$floor_done LF@$cg$cond bool@false\n"
+          "SUB LF@$cg$result LF@$cg$result float@0x1p+0\n"
 
-      "LABEL $cg$floor_done\n"
-      "PUSHS LF@$cg$result\n"
-      "POPFRAME\n"
-      "RETURN\n"
+          "LABEL $cg$floor_done\n"
+          "PUSHS LF@$cg$result\n"
+          "POPFRAME\n"
+          "RETURN\n"
 
-      "LABEL $cg$floor_original\n"
-      "PUSHS LF@$cg$value\n"
-      "POPFRAME\n"
-      "RETURN\n",
-      data->out);
+          "LABEL $cg$floor_original\n"
+          "PUSHS LF@$cg$value\n"
+          "POPFRAME\n"
+          "RETURN\n",
+          data->out);
 }

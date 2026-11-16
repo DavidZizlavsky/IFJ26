@@ -5,9 +5,9 @@
  * @brief Unit tests for scanner FSM
  */
 
-#include <stdio.h>
 #include "scanner_fsm.h"
 #include "test.h"
+#include <stdio.h>
 
 static FsmState test_run(const char *string)
 {

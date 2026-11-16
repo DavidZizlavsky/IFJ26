@@ -6,12 +6,12 @@
  *
  * AI: Claude (Anthropic), prompt: "Jak si udělat testovací rozhraní pro dynstr?"
  */
- 
-#include <string.h>
-#include <stdlib.h>
+
 #include "dynstr.h"
 #include "test.h"
- 
+#include <stdlib.h>
+#include <string.h>
+
 static void test_init_is_empty(void)
 {
     DynStr s;
@@ -20,7 +20,7 @@ static void test_init_is_empty(void)
     CHECK(strcmp(s.data, "") == 0);
     dstr_free(&s);
 }
- 
+
 static void test_append_grows(void)
 {
     DynStr s;
@@ -31,7 +31,7 @@ static void test_append_grows(void)
     CHECK(s.data[1000] == '\0');
     dstr_free(&s);
 }
- 
+
 static void test_clear_and_copy(void)
 {
     DynStr s;
@@ -64,7 +64,7 @@ static void test_pops(void)
     CHECK(strcmp(s.data, "") == 0);
     dstr_free(&s);
 }
- 
+
 int main(void)
 {
     test_init_is_empty();
