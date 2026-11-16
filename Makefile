@@ -34,10 +34,11 @@ tests/bin:
 	mkdir -p tests/bin
 
 format:
-	clang-format -i $(FORMAT_FILES)
+	@clang-format -i $(FORMAT_FILES)
 
 format-check:
-	clang-format --dry-run --Werror $(FORMAT_FILES)
+	@clang-format --dry-run --Werror $(FORMAT_FILES)
+	@echo "Format: OK"
 
 clean:
 	rm -rf ifj26 tests/bin/*
