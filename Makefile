@@ -10,6 +10,8 @@ LIB_SRCS = $(filter-out src/main.c,$(SRCS))
 UNIT_SRCS = $(wildcard tests/unit/test_*.c)
 UNIT_NAMES = $(UNIT_SRCS:tests/unit/%.c=%)
 
+FORMAT_FILES = $(SRCS) $(HEADERS) $(wildcard tests/unit/*.c tests/unit/*.h)
+
 ifj26: $(SRCS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SRCS) -o ifj26
 
@@ -31,8 +33,14 @@ tests/bin/%: tests/unit/%.c tests/unit/test.h $(LIB_SRCS) $(HEADERS) | tests/bin
 tests/bin:
 	mkdir -p tests/bin
 
+format:
+	clang-format -i $(FORMAT_FILES)
+
+format-check:
+	clang-format --dry-run --Werror $(FORMAT_FILES)
+
 clean:
 	rm -rf ifj26 tests/bin/*
 
-.PHONY: clean unit
+.PHONY: clean unit format format-check
 .PRECIOUS: tests/bin/%
