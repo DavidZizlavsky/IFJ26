@@ -21,7 +21,7 @@
 // File descriptor
 static FILE *input;
 
-// Line number
+// Line number abcde
 static int line;
 
 // If next token is already scanned
