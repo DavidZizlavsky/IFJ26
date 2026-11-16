@@ -145,6 +145,23 @@ static void add_arg(AstNode *call_node, AstNode *arg)
     nodelist_push(&call_node->as.call.args, arg);
 }
 
+static AstNode *if_stmt(AstNode *cond, AstNode *then_b, AstNode *else_b)
+{
+    AstNode *n = ast_new(NODE_IF, 1);
+    n->as.if_stmt.cond = cond;
+    n->as.if_stmt.then_b = then_b;
+    n->as.if_stmt.else_b = else_b;
+    return n;
+}
+
+static AstNode *while_stmt(AstNode *cond, AstNode *body)
+{
+    AstNode *n = ast_new(NODE_WHILE, 1);
+    n->as.while_stmt.cond = cond;
+    n->as.while_stmt.body = body;
+    return n;
+}
+
 /* ---------- tests ---------- */
 
 /* val a = 1; var b: Double = a; b = 2.5; val c = a + b; val s = "" + ""; val d = -a; a < b */
@@ -363,6 +380,98 @@ static void test_function_calls(void)
     ast_free(prog);
 }
 
+/*
+ * val x = 1
+ * if x < 2 then
+ *   val x = "text"      (shadows outer x only inside the branch)
+ *   x
+ * else
+ *   val y = x
+ * x                     (outer x again)
+ */
+static void test_if_scopes(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *outer = var_def("x", false, NULL, lit_int());
+    AstNode *cond = binop(TOKEN_LESS_THAN, var("x"), lit_int());
+
+    AstNode *then_b = block();
+    AstNode *inner = var_def("x", false, NULL, lit_string());
+    AstNode *use_inner = var("x");
+    add(then_b, inner);
+    add(then_b, use_inner);
+
+    AstNode *else_b = block();
+    AstNode *y = var_def("y", false, NULL, var("x"));
+    add(else_b, y);
+
+    AstNode *if_node = if_stmt(cond, then_b, else_b);
+    AstNode *use_after = var("x");
+
+    add(body, outer);
+    add(body, if_node);
+    add(body, use_after);
+
+    semantic_analyze(prog);
+
+    CHECK(cond->type->kind == TYPE_BOOL);
+    CHECK(if_node->type->kind == TYPE_UNIT);
+
+    CHECK(use_inner->as.var.sym == inner->as.var_def.sym);
+    CHECK(use_inner->type->kind == TYPE_STRING);
+    CHECK(inner->as.var_def.sym->id != outer->as.var_def.sym->id);
+
+    CHECK(y->as.var_def.init->as.var.sym == outer->as.var_def.sym);
+    CHECK(use_after->as.var.sym == outer->as.var_def.sym);
+    CHECK(use_after->type->kind == TYPE_INT);
+
+    semantic_free();
+    ast_free(prog);
+}
+
+/*
+ * var i = 0
+ * while i < 3 do
+ *   i = i + 1
+ * if i == 3 then print(i)      (one-line branch, no else - BOOLTHEN)
+ */
+static void test_while_and_short_if(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *i = var_def("i", true, NULL, lit_int());
+
+    AstNode *loop_body = block();
+    AstNode *inc = assign("i", binop(TOKEN_PLUS, var("i"), lit_int()));
+    add(loop_body, inc);
+    AstNode *loop = while_stmt(binop(TOKEN_LESS_THAN, var("i"), lit_int()), loop_body);
+
+    AstNode *print_i = call("print");
+    add_arg(print_i, var("i"));
+    AstNode *short_if = if_stmt(binop(TOKEN_EQUAL, var("i"), lit_int()), print_i, NULL);
+
+    add(body, i);
+    add(body, loop);
+    add(body, short_if);
+
+    semantic_analyze(prog);
+
+    CHECK(loop->type->kind == TYPE_UNIT);
+    CHECK(loop->as.while_stmt.cond->type->kind == TYPE_BOOL);
+    CHECK(inc->as.assign.sym == i->as.var_def.sym);
+    CHECK(inc->as.assign.value->type->kind == TYPE_INT);
+
+    CHECK(short_if->type->kind == TYPE_UNIT);
+    CHECK(print_i->type->kind == TYPE_UNIT);
+    CHECK(print_i->as.call.args.items[0]->as.var.sym == i->as.var_def.sym);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -370,6 +479,8 @@ int main(void)
     test_shadowing_parameter();
     test_function_registration();
     test_function_calls();
+    test_if_scopes();
+    test_while_and_short_if();
     types_free_all();
     return TEST_RESULT();
 }

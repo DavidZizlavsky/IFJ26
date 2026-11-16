@@ -286,7 +286,7 @@ static Type *check_unop(AstNode *node)
  */
 static Type *check_binop(AstNode *node)
 {
-    /* evaluate left (type of E1) and right (type ofE2) subtrees first */
+    /* evaluate left (type of E1) and right (type ofE2) subtrees */
     Type *t1 = check_expr(node->as.binop.left);
     Type *t2 = check_expr(node->as.binop.right);
     TokenType op = node->as.binop.op;
@@ -535,6 +535,49 @@ static void check_assign(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
+static void check_block(AstNode *body);
+
+/* Check 'if' statement (if <cond> then <stat1> else <stat2>) */
+static void check_if(AstNode *node)
+{
+    AstNode *cond = node->as.if_stmt.cond;
+    AstNode *then_b = node->as.if_stmt.then_b;
+    AstNode *else_b = node->as.if_stmt.else_b;
+
+    /* condition not boolean => error 6 */
+    Type *cond_type = check_expr(cond);
+    if (cond_type->kind != TYPE_BOOL)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "condition in 'if' must be Boolean");
+    }
+
+    /* each branch has its block scope */
+    check_block(then_b);
+    if (else_b != NULL)
+    {
+        check_block(else_b);
+    }
+
+    node->type = type_basic(TYPE_UNIT);
+}
+
+/* Checks 'while' loop ( while <cond> do <stat>) */
+static void check_while(AstNode *node)
+{
+    AstNode *cond = node->as.while_stmt.cond;
+    AstNode *body = node->as.while_stmt.body;
+
+    /* condition not boolean => error 6 */
+    Type *cond_type = check_expr(cond);
+    if (cond_type->kind != TYPE_BOOL)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "condition in 'while' must be Boolean");
+    }
+
+    check_block(body);
+    node->type = type_basic(TYPE_UNIT);
+}
+
 /*
  * Checks one statement in a block.
  * Include single expressions such as last lines of functions as valid statement.
@@ -554,8 +597,13 @@ static void check_stmt(AstNode *node)
     case NODE_ASSIGN:
         check_assign(node);
         break;
+    case NODE_IF:
+        check_if(node);
+        break;
+    case NODE_WHILE:
+        check_while(node);
+        break;
     default:
-        /* single expression = statement */
         check_expr(node);
         break;
     }
