@@ -702,6 +702,93 @@ static void check_block(AstNode *body)
     scope_pop(scopes);
 }
 
+/* Helper function: all execution paths in body end with 'return' = return true*/
+static bool ends_with_return(AstNode *body)
+{
+    if (!body)
+    {
+        /* missing 'else' branch in BOOLTHEN = does not return (acts like blank)*/
+        return false;
+    }
+
+    AstNode *last_stmt = body;
+    if (body->kind == NODE_BLOCK)
+    {
+        size_t stmt_count = body->as.block.count;
+        if (stmt_count == 0)
+        {
+            return false;
+        }
+        last_stmt = body->as.block.items[stmt_count - 1];
+    }
+
+    if (last_stmt->kind == NODE_RETURN)
+    {
+        return true;
+    }
+
+    /* block ends with 'if' = both branches must end with 'return' (recursively) */
+    if (last_stmt->kind == NODE_IF)
+    {
+        AstNode *then_b = last_stmt->as.if_stmt.then_b;
+        AstNode *else_b = last_stmt->as.if_stmt.else_b;
+        return ends_with_return(then_b) && ends_with_return(else_b);
+    }
+
+    return false;
+}
+
+/*
+ * Checks if the synth. result type of function body (body->type)
+ * is compatible with explicit return type in function header.
+ */
+static void check_body_result(AstNode *func)
+{
+    Type *ret_type = func->as.func.ret_type;
+
+    /* functions without explicit return type, covered by pass 2 */
+    if (ret_type == NULL)
+    {
+        return;
+    }
+
+    /* explicit Unit function = result value is thrown away (spec 2.1) */
+    if (ret_type->kind == TYPE_UNIT)
+    {
+        return;
+    }
+
+    AstNode *body = func->as.func.body;
+
+    /* all paths end with 'return' = types were already checked in check_return */
+    if (ends_with_return(body))
+    {
+        return;
+    }
+
+    AstNode *last_stmt = body;
+    if (body->kind == NODE_BLOCK)
+    {
+        size_t stmt_count = body->as.block.count;
+        if (stmt_count > 0)
+        {
+            last_stmt = body->as.block.items[stmt_count - 1];
+        }
+    }
+
+    /* non-Unit function can end with 'if', when all branches return => error 6 */
+    if (last_stmt->kind == NODE_IF)
+    {
+        error_exit(ERR_SEM_TYPE, last_stmt->line, "function can end with 'if' only when all branches return");
+    }
+
+    if (!type_assignable(ret_type, body->type))
+    {
+        error_exit(ERR_SEM_TYPE, func->line, "result of function '%s' does not match its return type",
+                   func->as.func.name);
+    }
+}
+
 /*
  * Checks function definition (via B1 on TS stack):
  * - inserts formal params as immutable local variables (bcs of IFJ26 spec 2.3)
@@ -747,6 +834,7 @@ static void check_function(AstNode *func)
 
     /* check function body in nested block B2 */
     check_block(func->as.func.body);
+    check_body_result(func);
 
     /* leaves block B1 (has to stay in permanent memory for code generation) */
     scope_pop(scopes);

@@ -531,6 +531,71 @@ static void test_return_statement(void)
     ast_free(prog);
 }
 
+/*
+ * def half(x: Int): Double =     def one(): Double = 1     def pick(x: Int): Int =
+ *   val h = x                                                if x < 0 then
+ *   h          (Int -> Double)                                 return 0
+ *                                                            else if x == 0 then
+ * def log(x: Int): Unit =                                      return 1
+ *   if x < 0 then print(x)       (Unit may end with if)      else
+ *                                                              return x
+ */
+static void test_body_result(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+    AstNode *last_main = var_def("m", false, NULL, lit_int());
+    add(body, last_main);
+
+    /* result of the last statement of a block, Int accepted as Double */
+    AstNode *half_body = block();
+    add(half_body, var_def("h", false, NULL, var("x")));
+    AstNode *use_h = var("h");
+    add(half_body, use_h);
+    AstNode *half = func("half", type_basic(TYPE_DOUBLE), false, half_body);
+    add_param(half, "x", type_basic(TYPE_INT));
+    add(prog, half);
+
+    /* one-line body */
+    AstNode *one_body = lit_int();
+    add(prog, func("one", type_basic(TYPE_DOUBLE), false, one_body));
+
+    /* if / else if / else, every branch returns */
+    AstNode *b1 = block();
+    add(b1, ret(lit_int()));
+    AstNode *b2 = block();
+    add(b2, ret(lit_int()));
+    AstNode *b3 = block();
+    add(b3, ret(var("x")));
+    AstNode *inner_if = if_stmt(binop(TOKEN_EQUAL, var("x"), lit_int()), b2, b3);
+    AstNode *pick_body = block();
+    add(pick_body, if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), b1, inner_if));
+    AstNode *pick = func("pick", type_basic(TYPE_INT), false, pick_body);
+    add_param(pick, "x", type_basic(TYPE_INT));
+    add(prog, pick);
+
+    /* Unit function may end with if without else */
+    AstNode *print_x = call("print");
+    add_arg(print_x, var("x"));
+    AstNode *log_body = block();
+    add(log_body, if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), print_x, NULL));
+    AstNode *log = func("log", type_basic(TYPE_UNIT), false, log_body);
+    add_param(log, "x", type_basic(TYPE_INT));
+    add(prog, log);
+
+    semantic_analyze(prog);
+
+    CHECK(half_body->type->kind == TYPE_INT); /* converted to Double by codegen */
+    CHECK(half_body->type == use_h->type);
+    CHECK(one_body->type->kind == TYPE_INT);
+    CHECK(pick_body->type->kind == TYPE_UNIT); /* ends with if statement */
+    CHECK(log_body->type->kind == TYPE_UNIT);
+    CHECK(body->type->kind == TYPE_UNIT); /* @main ends with val definition */
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -541,6 +606,7 @@ int main(void)
     test_if_scopes();
     test_while_and_short_if();
     test_return_statement();
+    test_body_result();
     types_free_all();
     return TEST_RESULT();
 }
