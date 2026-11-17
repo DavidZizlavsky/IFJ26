@@ -162,6 +162,13 @@ static AstNode *while_stmt(AstNode *cond, AstNode *body)
     return n;
 }
 
+static AstNode *ret(AstNode *value)
+{
+    AstNode *n = ast_new(NODE_RETURN, 1);
+    n->as.ret.value = value;
+    return n;
+}
+
 /* ---------- tests ---------- */
 
 /* val a = 1; var b: Double = a; b = 2.5; val c = a + b; val s = "" + ""; val d = -a; a < b */
@@ -472,6 +479,58 @@ static void test_while_and_short_if(void)
     ast_free(prog);
 }
 
+/*
+ * def sign(x: Int): Int =          def show(x: Int): Unit =
+ *   if x < 0 then                    return       (no value, only in Unit)
+ *     return 0                       return x     (value thrown away)
+ *   else
+ *     return x
+ */
+static void test_return_statement(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+    add(body, lit_int());
+
+    AstNode *then_b = block();
+    AstNode *ret_zero = ret(lit_int());
+    add(then_b, ret_zero);
+    AstNode *else_b = block();
+    AstNode *ret_x = ret(var("x"));
+    add(else_b, ret_x);
+    AstNode *sign_body = block();
+    add(sign_body, if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), then_b, else_b));
+    AstNode *sign = func("sign", type_basic(TYPE_INT), false, sign_body);
+    AstNode *sign_x = add_param(sign, "x", type_basic(TYPE_INT));
+    add(prog, sign);
+
+    AstNode *show_body = block();
+    AstNode *ret_empty = ret(NULL);
+    AstNode *ret_value = ret(var("x"));
+    add(show_body, ret_empty);
+    add(show_body, ret_value);
+    AstNode *show = func("show", type_basic(TYPE_UNIT), false, show_body);
+    AstNode *show_x = add_param(show, "x", type_basic(TYPE_INT));
+    add(prog, show);
+
+    semantic_analyze(prog);
+
+    CHECK(ret_zero->type->kind == TYPE_UNIT);
+    CHECK(ret_zero->as.ret.value->type->kind == TYPE_INT);
+    CHECK(ret_x->type->kind == TYPE_UNIT);
+    CHECK(ret_x->as.ret.value->as.var.sym == sign_x->as.param.sym);
+
+    CHECK(ret_empty->type->kind == TYPE_UNIT);
+    CHECK(ret_empty->as.ret.value == NULL);
+    CHECK(ret_value->as.ret.value->type->kind == TYPE_INT);
+    CHECK(ret_value->as.ret.value->as.var.sym == show_x->as.param.sym);
+
+    CHECK(show_body->type->kind == TYPE_UNIT); /* block ends with return */
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -481,6 +540,7 @@ int main(void)
     test_function_calls();
     test_if_scopes();
     test_while_and_short_if();
+    test_return_statement();
     types_free_all();
     return TEST_RESULT();
 }
