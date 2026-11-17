@@ -21,6 +21,10 @@
  */
 static ScopeStack *scopes = NULL;
 
+/**
+ * functions for pass 1 --------------------------------------------------------------------------------
+ */
+
 /*
  * Inserts one user function (into B0 main block)
  * Stores number and types of parameters + return type. (inspired ny IFJ 5. lect.)
@@ -190,8 +194,8 @@ static void check_main(AstNode *program)
     }
 }
 
-/*
- * Pass 1: registering all function to main block for calling them
+/*------------------------------------------------------------------------------------------------------
+ * Pass 1 implementation: registering all function to main block for calling them
  * before their definition (also for recursion)
  */
 void semantic_pass_register_funcs(AstNode *program)
@@ -209,14 +213,211 @@ void semantic_pass_register_funcs(AstNode *program)
     check_main(program);
 }
 
-/*
- * Pass 2:deduce return types of functions (if not given explicitly)
+/*------------------------------------------------------------------------------------------------------
+ * Pass 2 functions
+ */
+
+/* Order of functions for pass 3 */
+static AstNode **check_order = NULL;
+static size_t check_order_count = 0;
+
+/* Call graph represented as adjacency matrix: calls[i * func_count + j] */
+static AstNode *graph_program = NULL;
+static size_t func_count = 0;
+static bool *calls = NULL;
+
+/* Helper function: returns index of user function in program. If not found = -1 (built-in) */
+static int find_func_index(const char *name)
+{
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = graph_program->as.program.items[i];
+        if (strcmp(item->as.func.name, name) == 0)
+        {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static void collect_calls(AstNode *node, size_t caller_idx);
+
+static void collect_calls_list(NodeList *list, size_t caller_idx)
+{
+    for (size_t i = 0; i < list->count; i++)
+    {
+        AstNode *item = list->items[i];
+        collect_calls(item, caller_idx);
+    }
+}
+
+/* Goes through AST subtree of function body, and marks called user functions in call graph */
+static void collect_calls(AstNode *node, size_t caller_idx)
+{
+    if (!node)
+    {
+        return;
+    }
+
+    switch (node->kind)
+    {
+    case NODE_CALL: {
+        AstNode *callee = node->as.call.callee;
+        if (callee != NULL && callee->kind == NODE_VAR)
+        {
+            int callee_idx = find_func_index(callee->as.var.name);
+            if (callee_idx >= 0)
+            {
+                calls[caller_idx * func_count + (size_t)callee_idx] = true;
+            }
+        }
+        collect_calls(callee, caller_idx);
+        collect_calls_list(&node->as.call.args, caller_idx);
+        break;
+    }
+
+    case NODE_BLOCK:
+        collect_calls_list(&node->as.block, caller_idx);
+        break;
+
+    case NODE_VAR_DEF:
+        collect_calls(node->as.var_def.init, caller_idx);
+        break;
+
+    case NODE_ASSIGN:
+        collect_calls(node->as.assign.value, caller_idx);
+        break;
+
+    case NODE_IF:
+        collect_calls(node->as.if_stmt.cond, caller_idx);
+        collect_calls(node->as.if_stmt.then_b, caller_idx);
+        collect_calls(node->as.if_stmt.else_b, caller_idx);
+        break;
+
+    case NODE_WHILE:
+        collect_calls(node->as.while_stmt.cond, caller_idx);
+        collect_calls(node->as.while_stmt.body, caller_idx);
+        break;
+
+    case NODE_RETURN:
+        collect_calls(node->as.ret.value, caller_idx);
+        break;
+
+    case NODE_BINOP:
+        collect_calls(node->as.binop.left, caller_idx);
+        collect_calls(node->as.binop.right, caller_idx);
+        break;
+
+    case NODE_UNOP:
+        collect_calls(node->as.unop.operand, caller_idx);
+        break;
+
+    default:
+        /* literals/identifiers cant call funct */
+        break;
+    }
+}
+
+/* DFS reachability in call graph: ´target´ is reachable ´from´ = true */
+static bool can_reach(size_t from, size_t target, bool *visited)
+{
+    for (size_t j = 0; j < func_count; j++)
+    {
+        if (calls[from * func_count + j] && !visited[j])
+        {
+            if (j == target)
+            {
+                return true;
+            }
+
+            visited[j] = true;
+            if (can_reach(j, target, visited))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Post-order DFS traversal: adds function to check_order after all callees */
+static void build_check_order(size_t idx, bool *visited)
+{
+    if (visited[idx])
+    {
+        return;
+    }
+    visited[idx] = true;
+
+    for (size_t j = 0; j < func_count; j++)
+    {
+        if (calls[idx * func_count + j])
+        {
+            build_check_order(j, visited);
+        }
+    }
+
+    check_order[check_order_count] = graph_program->as.program.items[idx];
+    check_order_count++;
+}
+
+/* --------------------------------------------------------------------------------------------------------------
+ * Pass 2 implementation: builds call graph to check recursion and setup the order.
+ * Recursive functions (direct/mutual) must have explicit return type (else => error 6).
  */
 void semantic_pass_infer_types(AstNode *program)
 {
-    /* !! dodělat pass 2 !! */
-    (void)program;
+    graph_program = program;
+    func_count = program->as.program.count;
+
+    calls = calloc(func_count * func_count + 1, sizeof(bool));
+    bool *visited = calloc(func_count + 1, sizeof(bool));
+    check_order = calloc(func_count + 1, sizeof(AstNode *));
+    if (!calls || !visited || !check_order)
+    {
+        error_exit(ERR_INTERNAL, 0, "out of memory");
+    }
+
+    /* build call graph from function bodies */
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = program->as.program.items[i];
+        collect_calls(item->as.func.body, i);
+    }
+
+    /* check direct/indirect recursion (cycle i to i) */
+    for (size_t i = 0; i < func_count; i++)
+    {
+        AstNode *item = program->as.program.items[i];
+
+        /* if return type is specified in header, recursion is allowed */
+        if (item->as.func.ret_type == NULL)
+        {
+            memset(visited, 0, func_count * sizeof(bool));
+            if (can_reach(i, i, visited))
+            {
+                error_exit(ERR_SEM_TYPE, item->line, "recursive function '%s' must have explicit return type",
+                           item->as.func.name);
+            }
+        }
+    }
+
+    /* order functions so called functions are analyzed before their callers in pass 3 */
+    memset(visited, 0, func_count * sizeof(bool));
+    check_order_count = 0;
+    for (size_t i = 0; i < func_count; i++)
+    {
+        build_check_order(i, visited);
+    }
+
+    free(visited);
+    free(calls);
+    calls = NULL;
 }
+
+/*
+ * functions for pass 3. --------------------------------------------------------------------------------
+ */
 
 /* Function whose body is being checked right now */
 static AstNode *current_func = NULL;
@@ -841,17 +1042,17 @@ static void check_function(AstNode *func)
     current_func = NULL;
 }
 
-/*
- * Pass 3: check bodies of functions (var declaration, types with Int->Double conversion)
+/*------------------------------------------------------------------------------------------------------------------
+ * Pass 3 implementation: check bodies of functions (var declaration, types with Int->Double conversion)
+ * Set type and symbol to AST. For functions without type = deduce type from funct body
  */
 void semantic_pass_check_bodies(AstNode *program)
 {
-    size_t func_count = program->as.program.count;
+    (void)program; /* functions are taken in the order (pass 2 prepared order) */
 
-    for (size_t i = 0; i < func_count; i++)
+    for (size_t i = 0; i < check_order_count; i++)
     {
-        AstNode *item = program->as.program.items[i];
-        check_function(item);
+        check_function(check_order[i]);
     }
 }
 
@@ -886,4 +1087,7 @@ void semantic_free(void)
         scope_free(scopes);
         scopes = NULL;
     }
+    free(check_order);
+    check_order = NULL;
+    check_order_count = 0;
 }

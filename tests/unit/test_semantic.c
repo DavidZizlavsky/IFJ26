@@ -596,6 +596,91 @@ static void test_body_result(void)
     ast_free(prog);
 }
 
+/*
+ * Recursion is allowed when the return type is explicit, functions may be
+ * called before their definition and every function body is checked once.
+ *
+ * def fact(n: Int): Int =             (direct recursion)
+ *   if n < 2 then return 1 else return n * fact(n - 1)
+ * def even(n: Int): Int = odd(n)      (mutual recursion)
+ * def odd(n: Int): Int = even(n)
+ * @main def run(): Unit =
+ *   val f = fact(5)
+ *   while f < 0 do print(helper(f))   (calls inside while and inside arguments)
+ * def helper(x: Int): Int = x         (defined after its caller)
+ */
+static void test_call_graph_with_explicit_types(void)
+{
+    AstNode *prog = ast_new(NODE_PROGRAM, 1);
+    nodelist_init(&prog->as.program);
+
+    /* fact */
+    AstNode *rec_call = call("fact");
+    add_arg(rec_call, binop(TOKEN_MINUS, var("n"), lit_int()));
+    AstNode *then_b = block();
+    add(then_b, ret(lit_int()));
+    AstNode *else_b = block();
+    add(else_b, ret(binop(TOKEN_MUL, var("n"), rec_call)));
+    AstNode *fact_body = block();
+    add(fact_body, if_stmt(binop(TOKEN_LESS_THAN, var("n"), lit_int()), then_b, else_b));
+    AstNode *fact = func("fact", type_basic(TYPE_INT), false, fact_body);
+    add_param(fact, "n", type_basic(TYPE_INT));
+    add(prog, fact);
+
+    /* even, odd */
+    AstNode *call_odd = call("odd");
+    add_arg(call_odd, var("n"));
+    AstNode *even = func("even", type_basic(TYPE_INT), false, call_odd);
+    add_param(even, "n", type_basic(TYPE_INT));
+    add(prog, even);
+    AstNode *call_even = call("even");
+    add_arg(call_even, var("n"));
+    AstNode *odd = func("odd", type_basic(TYPE_INT), false, call_even);
+    add_param(odd, "n", type_basic(TYPE_INT));
+    add(prog, odd);
+
+    /* run */
+    AstNode *main_body = block();
+    AstNode *call_fact = call("fact");
+    add_arg(call_fact, lit_int());
+    add(main_body, var_def("f", false, NULL, call_fact));
+    AstNode *call_helper = call("helper");
+    add_arg(call_helper, var("f"));
+    AstNode *print_call = call("print");
+    add_arg(print_call, call_helper);
+    add(main_body, while_stmt(binop(TOKEN_LESS_THAN, var("f"), lit_int()), print_call));
+    add(prog, func("run", type_basic(TYPE_UNIT), true, main_body));
+
+    /* helper */
+    AstNode *helper_body = var("x");
+    AstNode *helper = func("helper", type_basic(TYPE_INT), false, helper_body);
+    add_param(helper, "x", type_basic(TYPE_INT));
+    add(prog, helper);
+
+    semantic_analyze(prog);
+
+    /* recursive calls resolved to the right functions */
+    CHECK(rec_call->as.call.callee->as.var.sym == fact->as.func.sym);
+    CHECK(rec_call->type->kind == TYPE_INT);
+    CHECK(call_odd->as.call.callee->as.var.sym == odd->as.func.sym);
+    CHECK(call_even->as.call.callee->as.var.sym == even->as.func.sym);
+
+    /* calls nested in while and in arguments */
+    CHECK(call_fact->type->kind == TYPE_INT);
+    CHECK(call_helper->as.call.callee->as.var.sym == helper->as.func.sym);
+    CHECK(call_helper->type->kind == TYPE_INT);
+    CHECK(print_call->type->kind == TYPE_UNIT);
+
+    /* every body was checked (types are set in all of them) */
+    CHECK(fact_body->type != NULL);
+    CHECK(call_odd->type != NULL && call_even->type != NULL);
+    CHECK(main_body->type != NULL);
+    CHECK(helper_body->type->kind == TYPE_INT);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -607,6 +692,7 @@ int main(void)
     test_while_and_short_if();
     test_return_statement();
     test_body_result();
+    test_call_graph_with_explicit_types();
     types_free_all();
     return TEST_RESULT();
 }
