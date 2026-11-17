@@ -990,6 +990,82 @@ static void check_body_result(AstNode *func)
     }
 }
 
+/* Helper function: returns true if branch (and nested 'if' at its end) has Unit result */
+static bool is_branch_unit(AstNode *branch)
+{
+    if (!branch)
+    {
+        /* missing 'else' in BOOLTHEN acts as blank => type is Unit */
+        return true;
+    }
+
+    AstNode *last_stmt = branch;
+    if (branch->kind == NODE_BLOCK)
+    {
+        size_t stmt_count = branch->as.block.count;
+        if (stmt_count > 0)
+        {
+            last_stmt = branch->as.block.items[stmt_count - 1];
+        }
+    }
+
+    /* branch ends with another 'if' => check both branches recursively */
+    if (last_stmt->kind == NODE_IF)
+    {
+        AstNode *then_b = last_stmt->as.if_stmt.then_b;
+        AstNode *else_b = last_stmt->as.if_stmt.else_b;
+        return is_branch_unit(then_b) && is_branch_unit(else_b);
+    }
+
+    return branch->type->kind == TYPE_UNIT;
+}
+
+/*
+ * Deduces return type of function without explicit type in header from body->type
+ * and updates its record in TS (B0).
+ */
+static void infer_return_type(AstNode *func)
+{
+    AstNode *body = func->as.func.body;
+    Type *res_type = body->type;
+
+    AstNode *last_stmt = body;
+    if (body->kind == NODE_BLOCK)
+    {
+        size_t stmt_count = body->as.block.count;
+        if (stmt_count > 0)
+        {
+            last_stmt = body->as.block.items[stmt_count - 1];
+        }
+    }
+
+    /* function without return type ends with 'if' only if all branches are Unit (rule 3) */
+    if (last_stmt->kind == NODE_IF)
+    {
+        if (!is_branch_unit(body))
+        {
+            error_exit(ERR_SEM_TYPE, func->line, "cannot infer return type of '%s' ('if' branches are not Unit)",
+                       func->as.func.name);
+        }
+        res_type = type_basic(TYPE_UNIT);
+    }
+
+    if (res_type->kind == TYPE_UNKNOWN)
+    {
+        error_exit(ERR_SEM_TYPE, func->line, "cannot infer return type of function '%s'", func->as.func.name);
+    }
+
+    /* save deduced return type to AST node (codegen), to TS record in B0 */
+    func->as.func.ret_type = res_type;
+    func->as.func.sym->type->ret = res_type;
+
+    /* entry function @main must return Unit => error 6 */
+    if (func->as.func.is_main && res_type->kind != TYPE_UNIT)
+    {
+        error_exit(ERR_SEM_TYPE, func->line, "@main function must return Unit");
+    }
+}
+
 /*
  * Checks function definition (via B1 on TS stack):
  * - inserts formal params as immutable local variables (bcs of IFJ26 spec 2.3)
@@ -1033,11 +1109,20 @@ static void check_function(AstNode *func)
         param_node->as.param.sym = scope_find_current(scopes, param_name);
     }
 
-    /* check function body in nested block B2 */
+    /* check function body in nested block B2 (shadowing params) */
     check_block(func->as.func.body);
-    check_body_result(func);
 
-    /* leaves block B1 (has to stay in permanent memory for code generation) */
+    /* without explicit return type => deduce it now, else check against header */
+    if (func->as.func.ret_type == NULL)
+    {
+        infer_return_type(func);
+    }
+    else
+    {
+        check_body_result(func);
+    }
+
+    /* leaves block B1*/
     scope_pop(scopes);
     current_func = NULL;
 }
@@ -1048,11 +1133,12 @@ static void check_function(AstNode *func)
  */
 void semantic_pass_check_bodies(AstNode *program)
 {
-    (void)program; /* functions are taken in the order (pass 2 prepared order) */
+    (void)program;
 
     for (size_t i = 0; i < check_order_count; i++)
     {
-        check_function(check_order[i]);
+        AstNode *item = check_order[i];
+        check_function(item);
     }
 }
 

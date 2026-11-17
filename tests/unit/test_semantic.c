@@ -317,7 +317,7 @@ static void test_function_registration(void)
     CHECK(sym->type->param_count == 2);
     CHECK(sym->type->params[0]->kind == TYPE_INT);
     CHECK(sym->type->params[1]->kind == TYPE_DOUBLE);
-    CHECK(sym->type->ret->kind == TYPE_UNKNOWN); /* inferred in pass 2 */
+    CHECK(sym->type->ret->kind == TYPE_INT); /* inferred from body: a */
 
     CHECK(foo_body->type->kind == TYPE_INT);
     CHECK(foo_body->as.var.sym == a->as.param.sym);
@@ -681,6 +681,70 @@ static void test_call_graph_with_explicit_types(void)
     ast_free(prog);
 }
 
+/*
+ * def twice() = once() * 2.0       (defined before the function it calls)
+ * def once() = 1
+ * def nothing(x: Int) =            (body ends with definition => Unit)
+ *   val y = x
+ * def report(x: Int) =             (if at the end, all branches Unit => Unit)
+ *   if x < 0 then print(x) else print(0)
+ * @main def run() =                (main without type => Unit)
+ *   val t = twice()
+ */
+static void test_return_type_inference(void)
+{
+    AstNode *prog = ast_new(NODE_PROGRAM, 1);
+    nodelist_init(&prog->as.program);
+
+    AstNode *once_call = call("once");
+    AstNode *twice = func("twice", NULL, false, binop(TOKEN_MUL, once_call, lit_double()));
+    add(prog, twice);
+
+    AstNode *once = func("once", NULL, false, lit_int());
+    add(prog, once);
+
+    AstNode *nothing_body = block();
+    add(nothing_body, var_def("y", false, NULL, var("x")));
+    AstNode *nothing = func("nothing", NULL, false, nothing_body);
+    add_param(nothing, "x", type_basic(TYPE_INT));
+    add(prog, nothing);
+
+    AstNode *print_x = call("print");
+    add_arg(print_x, var("x"));
+    AstNode *print_0 = call("print");
+    add_arg(print_0, lit_int());
+    AstNode *report_body = block();
+    add(report_body, if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), print_x, print_0));
+    AstNode *report = func("report", NULL, false, report_body);
+    add_param(report, "x", type_basic(TYPE_INT));
+    add(prog, report);
+
+    AstNode *main_body = block();
+    AstNode *t = var_def("t", false, NULL, call("twice"));
+    add(main_body, t);
+    AstNode *run = func("run", NULL, true, main_body);
+    add(prog, run);
+
+    semantic_analyze(prog);
+
+    /* once is checked before twice, so twice already knows its type */
+    CHECK(once->as.func.ret_type->kind == TYPE_INT);
+    CHECK(once->as.func.sym->type->ret->kind == TYPE_INT);
+    CHECK(once_call->type->kind == TYPE_INT);
+
+    CHECK(twice->as.func.ret_type->kind == TYPE_DOUBLE);
+    CHECK(t->as.var_def.sym->type->kind == TYPE_DOUBLE);
+
+    CHECK(nothing->as.func.ret_type->kind == TYPE_UNIT);
+    CHECK(report->as.func.ret_type->kind == TYPE_UNIT);
+
+    CHECK(run->as.func.ret_type->kind == TYPE_UNIT);
+    CHECK(!run->as.func.ret_explicit);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -693,6 +757,7 @@ int main(void)
     test_return_statement();
     test_body_result();
     test_call_graph_with_explicit_types();
+    test_return_type_inference();
     types_free_all();
     return TEST_RESULT();
 }
