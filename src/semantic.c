@@ -578,6 +578,43 @@ static void check_while(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
+/* Checks 'return' statement, matches value type with function header */
+static void check_return(AstNode *node)
+{
+    AstNode *val_node = node->as.ret.value;
+    Type *ret_type = current_func->as.func.ret_type;
+
+    /* function that has 'return' must have explicit return type in header => error 6 */
+    if (ret_type == NULL)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "function with 'return' must have explicit return type");
+    }
+
+    if (val_node == NULL)
+    {
+        /* just 'return' is allowed only in Unit functions */
+        if (ret_type->kind != TYPE_UNIT)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "'return' without value is only allowed in Unit function");
+        }
+    }
+    else
+    {
+        Type *val_type = check_expr(val_node);
+
+        /* Unit function´s returned value is evaluated and deleted (spec 2.3) */
+        if (ret_type->kind != TYPE_UNIT)
+        {
+            if (!type_assignable(ret_type, val_type))
+            {
+                error_exit(ERR_SEM_TYPE, node->line, "incompatible return value type");
+            }
+        }
+    }
+
+    node->type = type_basic(TYPE_UNIT);
+}
+
 /*
  * Checks one statement in a block.
  * Include single expressions such as last lines of functions as valid statement.
@@ -603,6 +640,9 @@ static void check_stmt(AstNode *node)
     case NODE_WHILE:
         check_while(node);
         break;
+    case NODE_RETURN:
+        check_return(node);
+        break;
     default:
         check_expr(node);
         break;
@@ -626,6 +666,17 @@ static void check_body_stmts(AstNode *body)
         {
             AstNode *stmt = body->as.block.items[i];
             check_stmt(stmt);
+        }
+
+        /* block result = type of its last statement */
+        if (stmt_count > 0)
+        {
+            AstNode *last_stmt = body->as.block.items[stmt_count - 1];
+            body->type = last_stmt->type;
+        }
+        else
+        {
+            body->type = type_basic(TYPE_UNIT);
         }
     }
     else
