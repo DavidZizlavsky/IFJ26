@@ -1,40 +1,76 @@
+/**
+ * Project: IFJ26
+ *
+ * @file expr.c
+ * @author Daniel Forman
+ * @brief Bottom-up precedence parser for expressions.
+ */
+
 #include "expr.h"
 #include "error.h"
 #include "scanner.h"
 #include <stdbool.h>
 #include <stdlib.h>
 
+/**
+ * @brief Represents the action to take in the precedence parsing table.
+ */
 typedef enum
 {
-    S,
-    R,
-    E,
-    X
+    S, // Shift (<)
+    R, // Reduce (>)
+    E, // Equal (=)
+    X  // Error (blank)
 } PrecAction;
 
+/**
+ * @brief Indices for operators and operands in the precedence table.
+ */
 enum
 {
-    IDX_UNOP,
-    IDX_MUL,
-    IDX_ADD,
-    IDX_REL,
-    IDX_EQ,
-    IDX_AND,
-    IDX_OR,
-    IDX_LPAR,
-    IDX_RPAR,
-    IDX_ID,
-    IDX_END
+    IDX_UNOP, // !, unary -
+    IDX_MUL,  // *, /
+    IDX_ADD,  // +, binary -
+    IDX_REL,  // <, <=, >, >=
+    IDX_EQ,   // ==, !=
+    IDX_AND,  // &&
+    IDX_OR,   // ||
+    IDX_LPAR, // (
+    IDX_RPAR, // )
+    IDX_ID,   // variables, literals
+    IDX_END   // $
 };
 
 #define PREC_TABLE_SIZE 11
 
+// clang-format off
+/**
+ * @brief 11x11 Precedence table for expression parsing.
+ * Rows represent the top terminal on the stack.
+ * Columns represent the incoming token.
+ */
 static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {
-    {S, R, R, R, R, R, R, S, R, S, R}, {S, R, R, R, R, R, R, S, R, S, R}, {S, S, R, R, R, R, R, S, R, S, R},
-    {S, S, S, X, R, R, R, S, R, S, R}, {S, S, S, S, X, R, R, S, R, S, R}, {S, S, S, S, S, R, R, S, R, S, R},
-    {S, S, S, S, S, S, R, S, R, S, R}, {S, S, S, S, S, S, S, S, E, S, X}, {X, R, R, R, R, R, R, X, R, X, R},
-    {X, R, R, R, R, R, R, X, R, X, R}, {S, S, S, S, S, S, S, S, X, S, X}};
+    //        UNOP MUL ADD REL EQ  AND OR  (   )   i   $
+    /*UNOP*/ {S,   R,  R,  R,  R,  R,  R,  S,  R,  S,  R},
+    /*MUL */ {S,   R,  R,  R,  R,  R,  R,  S,  R,  S,  R},
+    /*ADD */ {S,   S,  R,  R,  R,  R,  R,  S,  R,  S,  R},
+    /*REL */ {S,   S,  S,  X,  R,  R,  R,  S,  R,  S,  R},
+    /*EQ  */ {S,   S,  S,  S,  X,  R,  R,  S,  R,  S,  R},
+    /*AND */ {S,   S,  S,  S,  S,  R,  R,  S,  R,  S,  R},
+    /*OR  */ {S,   S,  S,  S,  S,  S,  R,  S,  R,  S,  R},
+    /*(   */ {S,   S,  S,  S,  S,  S,  S,  S,  E,  S,  X},
+    /*)   */ {X,   R,  R,  R,  R,  R,  R,  X,  R,  X,  R},
+    /*i   */ {X,   R,  R,  R,  R,  R,  R,  X,  R,  X,  R},
+    /*$   */ {S,   S,  S,  S,  S,  S,  S,  S,  X,  S,  X}
+};
+// clang-format on
 
+/**
+ * @brief Checks if the given precedence table index corresponds to a binary operator.
+ *
+ * @param idx The precedence table index to check.
+ * @return true if the index is a binary operator, false otherwise.
+ */
 static bool is_binop_idx(int idx)
 {
     return idx == IDX_MUL || idx == IDX_ADD || idx == IDX_REL || idx == IDX_EQ || idx == IDX_AND || idx == IDX_OR;
@@ -43,6 +79,11 @@ static bool is_binop_idx(int idx)
 static bool has_first_tok = false;
 static Token saved_first_tok;
 
+/**
+ * @brief Peeks at the next token without consuming it, handling the injected first token if present.
+ *
+ * @return The next token in the stream.
+ */
 static Token peek_token(void)
 {
     if (has_first_tok)
@@ -52,6 +93,11 @@ static Token peek_token(void)
     return scanner_peek();
 }
 
+/**
+ * @brief Consumes and returns the next token, handling the injected first token if present.
+ *
+ * @return The consumed token.
+ */
 static Token get_next_token(void)
 {
     if (has_first_tok)
@@ -62,6 +108,12 @@ static Token get_next_token(void)
     return scanner_next();
 }
 
+/**
+ * @brief Maps a token type to its corresponding index in the precedence table.
+ *
+ * @param type The token type to map.
+ * @return Integer index for the precedence table, or -1 if the token is not an expression token.
+ */
 static int get_prec_index(TokenType type)
 {
     switch (type)
@@ -109,6 +161,9 @@ typedef enum
     ITEM_SHIFT_MARK
 } StackItemType;
 
+/**
+ * @brief Represents a single item on the precedence parsing stack.
+ */
 typedef struct
 {
     StackItemType type;
@@ -121,17 +176,31 @@ typedef struct
 
 #define MAX_STACK 512
 
+/**
+ * @brief The stack structure used for bottom-up precedence parsing.
+ */
 typedef struct
 {
     StackItem items[MAX_STACK];
     int top;
 } PrecStack;
 
+/**
+ * @brief Initializes the parsing stack.
+ *
+ * @param s Pointer to the stack to initialize.
+ */
 static void stack_init(PrecStack *s)
 {
     s->top = -1;
 }
 
+/**
+ * @brief Pushes an item onto the stack.
+ *
+ * @param s Pointer to the stack.
+ * @param item The item to push.
+ */
 static void stack_push(PrecStack *s, StackItem item)
 {
     if (s->top >= MAX_STACK - 1)
@@ -141,6 +210,12 @@ static void stack_push(PrecStack *s, StackItem item)
     s->items[++(s->top)] = item;
 }
 
+/**
+ * @brief Pops an item from the top of the stack.
+ *
+ * @param s Pointer to the stack.
+ * @return The popped item.
+ */
 static StackItem stack_pop(PrecStack *s)
 {
     if (s->top < 0)
@@ -150,6 +225,12 @@ static StackItem stack_pop(PrecStack *s)
     return s->items[(s->top)--];
 }
 
+/**
+ * @brief Inserts a shift mark ('<') at a specific position in the stack.
+ *
+ * @param s Pointer to the stack.
+ * @param pos The index at which to insert the mark.
+ */
 static void stack_insert_mark(PrecStack *s, int pos)
 {
     if (s->top >= MAX_STACK - 1)
@@ -165,6 +246,13 @@ static void stack_insert_mark(PrecStack *s, int pos)
     s->top++;
 }
 
+/**
+ * @brief Finds the topmost terminal item on the stack.
+ *
+ * @param s Pointer to the stack.
+ * @param stack_pos Output parameter indicating the array index of the terminal.
+ * @return The precedence table index of the topmost terminal, or -1 if none exists.
+ */
 static int get_top_terminal_index(PrecStack *s, int *stack_pos)
 {
     for (int i = s->top; i >= 0; i--)
@@ -181,6 +269,12 @@ static int get_top_terminal_index(PrecStack *s, int *stack_pos)
     return -1;
 }
 
+/**
+ * @brief Checks if the item currently on top of the stack is an operand.
+ *
+ * @param s Pointer to the stack.
+ * @return true if the top item is an operand (AST node, ID, or RPAR), false otherwise.
+ */
 static bool has_operand_on_top(PrecStack *s)
 {
     if (s->top < 0)
@@ -195,6 +289,13 @@ static bool has_operand_on_top(PrecStack *s)
     return top.type == ITEM_TOKEN && (top.idx == IDX_ID || top.idx == IDX_RPAR);
 }
 
+/**
+ * @brief Maps the current token to its precedence table index, distinguishing unary and binary minus.
+ *
+ * @param t The input token.
+ * @param s Pointer to the stack to analyze context.
+ * @return The corresponding precedence table index.
+ */
 static int get_input_index(Token t, PrecStack *s)
 {
     if (t.type == TOKEN_MINUS)
@@ -204,6 +305,11 @@ static int get_input_index(Token t, PrecStack *s)
     return get_prec_index(t.type);
 }
 
+/**
+ * @brief Parses function call arguments separated by commas.
+ *
+ * @param args Pointer to the node list where parsed arguments will be stored.
+ */
 static void parse_args(NodeList *args)
 {
     if (peek_token().type == TOKEN_BRACKET_RIGHT)
@@ -233,6 +339,12 @@ static void parse_args(NodeList *args)
     }
 }
 
+/**
+ * @brief Parses a function call including its arguments.
+ *
+ * @param id The token representing the function identifier.
+ * @return Pointer to the newly created NODE_CALL AST node.
+ */
 static AstNode *parse_call(Token id)
 {
     get_next_token();
@@ -244,6 +356,12 @@ static AstNode *parse_call(Token id)
     return call;
 }
 
+/**
+ * @brief Parses postfix operations such as member access (dot notation) and chained function calls.
+ *
+ * @param base Pointer to the base AST node.
+ * @return Pointer to the resulting AST node after applying all postfix operations.
+ */
 static AstNode *parse_postfix(AstNode *base)
 {
     while (true)
@@ -289,6 +407,12 @@ static AstNode *parse_postfix(AstNode *base)
     }
 }
 
+/**
+ * @brief Converts a terminal token (literal or identifier) into an AST node leaf.
+ *
+ * @param t The token to wrap.
+ * @return Pointer to the newly created AST leaf node.
+ */
 static AstNode *make_leaf(Token t)
 {
     AstNode *node = NULL;
@@ -325,6 +449,11 @@ static AstNode *make_leaf(Token t)
     return node;
 }
 
+/**
+ * @brief Internal core loop for the bottom-up precedence expression parser.
+ *
+ * @return Pointer to the fully parsed AST expression tree.
+ */
 static AstNode *parse_expr_internal(void)
 {
     PrecStack stack;
@@ -469,12 +598,23 @@ static AstNode *parse_expr_internal(void)
     return stack.items[0].data.node;
 }
 
+/**
+ * @brief Parses an expression starting from the current position in the scanner.
+ *
+ * @return Pointer to the AST expression node.
+ */
 AstNode *parse_expr(void)
 {
     has_first_tok = false;
     return parse_expr_internal();
 }
 
+/**
+ * @brief Parses an expression using a token already consumed by the caller as the first token.
+ *
+ * @param first The first token of the expression to inject into the parser.
+ * @return Pointer to the AST expression node.
+ */
 AstNode *parse_expr_from(Token first)
 {
     saved_first_tok = first;

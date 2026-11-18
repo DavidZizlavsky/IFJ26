@@ -2,7 +2,7 @@
  * Project: IFJ26
  *
  * @file parser.c
- * @author Daniel Forman (xlogin00)
+ * @author Daniel Forman
  * @brief Recursive descent parser for top-level declarations and statements.
  */
 
