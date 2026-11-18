@@ -52,6 +52,15 @@ static AstNode *lit_bool(bool value)
     return n;
 }
 
+static AstNode *member(AstNode *target, const char *name)
+{
+    AstNode *n = ast_new(NODE_MEMBER, 1);
+    n->as.member.target = target;
+    n->as.member.member_name = str_dup(name);
+    nodelist_init(&n->as.member.args);
+    return n;
+}
+
 static AstNode *var(const char *name)
 {
     AstNode *n = ast_new(NODE_VAR, 1);
@@ -817,6 +826,62 @@ static void test_boolthen(void)
     ast_free(prog);
 }
 
+/*
+ * VALMEM:
+ * def word() = "text"                   (defined after its caller, type inferred)
+ * @main def run(): Unit =
+ *   val n = word().length               (String.length -> Int)
+ *   val s = n.toString                  (any.toString -> String)
+ *   val k = 2.7.floor.toInt             (Double.floor -> Double, Double.toInt -> Int)
+ *   print(true.toString)
+ */
+static void test_valmem(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *word_call = call("word");
+    AstNode *len = member(word_call, "length");
+    AstNode *n = var_def("n", false, NULL, len);
+
+    AstNode *to_str = member(var("n"), "toString");
+    AstNode *s = var_def("s", false, NULL, to_str);
+
+    AstNode *floor = member(lit_double(), "floor");
+    AstNode *to_int = member(floor, "toInt");
+    AstNode *k = var_def("k", false, NULL, to_int);
+
+    AstNode *bool_str = member(lit_bool(true), "toString");
+    AstNode *print_b = call("print");
+    add_arg(print_b, bool_str);
+
+    add(body, n);
+    add(body, s);
+    add(body, k);
+    add(body, print_b);
+
+    add(prog, func("word", NULL, false, lit_string()));
+
+    semantic_analyze(prog);
+
+    CHECK(word_call->type->kind == TYPE_STRING);
+    CHECK(len->type->kind == TYPE_INT);
+    CHECK(n->as.var_def.sym->type->kind == TYPE_INT);
+
+    CHECK(to_str->type->kind == TYPE_STRING);
+    CHECK(to_str->as.member.target->type->kind == TYPE_INT);
+    CHECK(s->as.var_def.sym->type->kind == TYPE_STRING);
+
+    CHECK(floor->type->kind == TYPE_DOUBLE);
+    CHECK(to_int->type->kind == TYPE_INT);
+    CHECK(k->as.var_def.sym->type->kind == TYPE_INT);
+
+    CHECK(bool_str->type->kind == TYPE_STRING);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -831,6 +896,7 @@ int main(void)
     test_call_graph_with_explicit_types();
     test_return_type_inference();
     test_boolthen();
+    test_valmem();
     types_free_all();
     return TEST_RESULT();
 }
