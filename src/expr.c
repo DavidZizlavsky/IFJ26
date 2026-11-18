@@ -1,12 +1,3 @@
-/**
- * Project: IFJ26
- *
- * @file expr.c
- * @brief Precedence expression parser
- *
- * @author Daniel Forman
- */
-
 #include "expr.h"
 #include "error.h"
 #include "scanner.h"
@@ -27,15 +18,37 @@ static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {{R, R, S
                                                                         {S, S, S, E, S, X}, {R, R, X, R, X, R},
                                                                         {R, R, X, R, X, R}, {S, S, S, X, S, X}};
 
+static bool has_first_tok = false;
+static Token saved_first_tok;
+
+static Token peek_token(void)
+{
+    if (has_first_tok)
+    {
+        return saved_first_tok;
+    }
+    return scanner_peek();
+}
+
+static Token get_next_token(void)
+{
+    if (has_first_tok)
+    {
+        has_first_tok = false;
+        return saved_first_tok;
+    }
+    return scanner_next();
+}
+
 static int get_prec_index(TokenType type)
 {
     switch (type)
     {
-    case TOKEN_PLUS:
-    case TOKEN_MINUS:
-        return 0;
     case TOKEN_MUL:
     case TOKEN_DIV:
+        return 0;
+    case TOKEN_PLUS:
+    case TOKEN_MINUS:
         return 1;
     case TOKEN_BRACKET_LEFT:
         return 2;
@@ -100,6 +113,20 @@ static StackItem stack_pop(PrecStack *s)
     return s->items[(s->top)--];
 }
 
+static void stack_insert_mark(PrecStack *s, int pos)
+{
+    if (s->top >= MAX_STACK - 1)
+    {
+        error_exit(ERR_INTERNAL, 0, "Expr stack overflow");
+    }
+    for (int i = s->top; i >= pos; i--)
+    {
+        s->items[i + 1] = s->items[i];
+    }
+    s->items[pos].type = ITEM_SHIFT_MARK;
+    s->top++;
+}
+
 static int get_top_terminal_index(PrecStack *s, int *stack_pos)
 {
     for (int i = s->top; i >= 0; i--)
@@ -111,10 +138,48 @@ static int get_top_terminal_index(PrecStack *s, int *stack_pos)
             return get_prec_index(s->items[i].data.token.type);
         }
     }
+    if (stack_pos)
+        *stack_pos = -1;
     return -1;
 }
 
-AstNode *parse_expr(void)
+static AstNode *make_leaf(Token t)
+{
+    AstNode *node = NULL;
+    switch (t.type)
+    {
+    case TOKEN_INT_LITERAL:
+        node = ast_new(NODE_INT_LIT, t.line);
+        node->as.i = t.value.i;
+        break;
+    case TOKEN_DOUBLE_LITERAL:
+        node = ast_new(NODE_DOUBLE_LIT, t.line);
+        node->as.d = t.value.d;
+        break;
+    case TOKEN_STRING_LITERAL:
+        node = ast_new(NODE_STRING_LIT, t.line);
+        node->as.s = t.value.s;
+        break;
+    case TOKEN_KW_TRUE:
+        node = ast_new(NODE_BOOL_LIT, t.line);
+        node->as.b = true;
+        break;
+    case TOKEN_KW_FALSE:
+        node = ast_new(NODE_BOOL_LIT, t.line);
+        node->as.b = false;
+        break;
+    case TOKEN_ID:
+        node = ast_new(NODE_VAR, t.line);
+        node->as.var.name = t.value.s;
+        node->as.var.sym = NULL;
+        break;
+    default:
+        error_exit(ERR_SYNTAX, t.line, "Invalid operand in expression");
+    }
+    return node;
+}
+
+static AstNode *parse_expr_internal(void)
 {
     PrecStack stack;
     stack_init(&stack);
@@ -123,13 +188,13 @@ AstNode *parse_expr(void)
 
     while (!done)
     {
-        Token next_t = scanner_peek();
+        Token next_t = peek_token();
         int input_idx = get_prec_index(next_t.type);
 
-        int top_term_pos = 0;
+        int top_term_pos = -1;
         int top_idx = get_top_terminal_index(&stack, &top_term_pos);
 
-        if (top_idx == -1 && input_idx == -1)
+        if (top_idx == -1 && (input_idx == -1 || input_idx == 3))
         {
             done = true;
             break;
@@ -140,56 +205,75 @@ AstNode *parse_expr(void)
 
         PrecAction action = prec_table[row][col];
 
-        if (action == S || action == E)
+        if (action == S)
         {
-            Token consumed = scanner_next();
+            Token consumed = get_next_token();
+            stack_insert_mark(&stack, top_term_pos + 1);
+            StackItem item = {.type = ITEM_TOKEN, .data.token = consumed};
+            stack_push(&stack, item);
+        }
+        else if (action == E)
+        {
+            Token consumed = get_next_token();
             StackItem item = {.type = ITEM_TOKEN, .data.token = consumed};
             stack_push(&stack, item);
         }
         else if (action == R)
         {
-            StackItem right = stack_pop(&stack);
-            StackItem op = stack_pop(&stack);
-            StackItem left = stack_pop(&stack);
+            StackItem items[3];
+            int count = 0;
 
-            AstNode *node = NULL;
-            if (op.type == ITEM_TOKEN && left.type == ITEM_AST && right.type == ITEM_AST)
+            while (true)
             {
-                node = ast_new(NODE_BINOP, op.data.token.line);
-                node->as.binop.op = op.data.token.type;
-                node->as.binop.left = left.data.node;
-                node->as.binop.right = right.data.node;
-            }
-            else if (op.type == ITEM_TOKEN && op.data.token.type == TOKEN_BRACKET_RIGHT)
-            {
-                stack_pop(&stack);
-                node = left.data.node;
-            }
-            else if (left.type == ITEM_TOKEN)
-            {
-                Token t = left.data.token;
-                switch (t.type)
+                if (stack.top < 0)
                 {
-                case TOKEN_INT_LITERAL:
-                    node = ast_new(NODE_INT_LIT, t.line);
-                    break;
-                case TOKEN_DOUBLE_LITERAL:
-                    node = ast_new(NODE_DOUBLE_LIT, t.line);
-                    break;
-                case TOKEN_STRING_LITERAL:
-                    node = ast_new(NODE_STRING_LIT, t.line);
-                    break;
-                case TOKEN_KW_TRUE:
-                case TOKEN_KW_FALSE:
-                    node = ast_new(NODE_BOOL_LIT, t.line);
-                    break;
-                case TOKEN_ID:
-                    node = ast_new(NODE_VAR, t.line);
-                    break;
-                default:
-                    node = ast_new(NODE_INT_LIT, t.line);
+                    error_exit(ERR_SYNTAX, next_t.line, "Syntax error in expression");
+                }
+                StackItem it = stack_pop(&stack);
+                if (it.type == ITEM_SHIFT_MARK)
+                {
                     break;
                 }
+                if (count >= 3)
+                {
+                    error_exit(ERR_SYNTAX, next_t.line, "Syntax error in expression");
+                }
+                items[count++] = it;
+            }
+
+            AstNode *node = NULL;
+
+            if (count == 1 && items[0].type == ITEM_TOKEN && get_prec_index(items[0].data.token.type) == 4)
+            {
+                node = make_leaf(items[0].data.token);
+            }
+            else if (count == 3)
+            {
+                StackItem left = items[2];
+                StackItem op = items[1];
+                StackItem right = items[0];
+
+                if (left.type == ITEM_TOKEN && left.data.token.type == TOKEN_BRACKET_LEFT && op.type == ITEM_AST &&
+                    right.type == ITEM_TOKEN && right.data.token.type == TOKEN_BRACKET_RIGHT)
+                {
+                    node = op.data.node;
+                }
+                else if (left.type == ITEM_AST && op.type == ITEM_TOKEN && right.type == ITEM_AST)
+                {
+                    int op_idx = get_prec_index(op.data.token.type);
+                    if (op_idx == 0 || op_idx == 1)
+                    {
+                        node = ast_new(NODE_BINOP, op.data.token.line);
+                        node->as.binop.op = op.data.token.type;
+                        node->as.binop.left = left.data.node;
+                        node->as.binop.right = right.data.node;
+                    }
+                }
+            }
+
+            if (node == NULL)
+            {
+                error_exit(ERR_SYNTAX, next_t.line, "Syntax error in expression");
             }
 
             StackItem res = {.type = ITEM_AST, .data.node = node};
@@ -201,10 +285,22 @@ AstNode *parse_expr(void)
         }
     }
 
-    StackItem final_item = stack_pop(&stack);
-    if (final_item.type != ITEM_AST)
+    if (stack.top != 0 || stack.items[0].type != ITEM_AST)
     {
-        error_exit(ERR_SYNTAX, 0, "Invalid expression result");
+        error_exit(ERR_SYNTAX, peek_token().line, "Invalid expression result");
     }
-    return final_item.data.node;
+    return stack.items[0].data.node;
+}
+
+AstNode *parse_expr(void)
+{
+    has_first_tok = false;
+    return parse_expr_internal();
+}
+
+AstNode *parse_expr_from(Token first)
+{
+    saved_first_tok = first;
+    has_first_tok = true;
+    return parse_expr_internal();
 }
