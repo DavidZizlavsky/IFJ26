@@ -45,6 +45,13 @@ static AstNode *lit_string(void)
     return n;
 }
 
+static AstNode *lit_bool(bool value)
+{
+    AstNode *n = ast_new(NODE_BOOL_LIT, 1);
+    n->as.b = value;
+    return n;
+}
+
 static AstNode *var(const char *name)
 {
     AstNode *n = ast_new(NODE_VAR, 1);
@@ -745,6 +752,71 @@ static void test_return_type_inference(void)
     ast_free(prog);
 }
 
+/*
+ * BOOLTHEN:
+ * def isPositive(x: Int): Boolean = x > 0
+ * @main def run(): Unit =
+ *   var ok: Boolean = true
+ *   val r = readBoolean()
+ *   ok = !ok && (r || isPositive(5))
+ *   if ok == false then print(ok)
+ *   while ok do ok = false
+ */
+static void test_boolthen(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *pos = func("isPositive", type_basic(TYPE_BOOL), false, binop(TOKEN_GREATER_THAN, var("x"), lit_int()));
+    add_param(pos, "x", type_basic(TYPE_INT));
+    add(prog, pos);
+
+    AstNode *true_lit = lit_bool(true);
+    AstNode *ok = var_def("ok", true, type_basic(TYPE_BOOL), true_lit);
+    AstNode *read = call("readBoolean");
+    AstNode *r = var_def("r", false, NULL, read);
+
+    AstNode *not_ok = unop(TOKEN_NOT, var("ok"));
+    AstNode *pos_call = call("isPositive");
+    add_arg(pos_call, lit_int());
+    AstNode *or_expr = binop(TOKEN_OR, var("r"), pos_call);
+    AstNode *and_expr = binop(TOKEN_AND, not_ok, or_expr);
+    AstNode *ok_assign = assign("ok", and_expr);
+
+    AstNode *eq = binop(TOKEN_EQUAL, var("ok"), lit_bool(false));
+    AstNode *print_ok = call("print");
+    add_arg(print_ok, var("ok"));
+    AstNode *if_ok = if_stmt(eq, print_ok, NULL);
+
+    AstNode *loop = while_stmt(var("ok"), assign("ok", lit_bool(false)));
+
+    add(body, ok);
+    add(body, r);
+    add(body, ok_assign);
+    add(body, if_ok);
+    add(body, loop);
+
+    semantic_analyze(prog);
+
+    CHECK(true_lit->type->kind == TYPE_BOOL);
+    CHECK(ok->as.var_def.sym->type->kind == TYPE_BOOL);
+    CHECK(ok->as.var_def.sym->is_mutable);
+    CHECK(read->type->kind == TYPE_BOOL);
+    CHECK(r->as.var_def.sym->type->kind == TYPE_BOOL);
+
+    CHECK(not_ok->type->kind == TYPE_BOOL);
+    CHECK(or_expr->type->kind == TYPE_BOOL);
+    CHECK(and_expr->type->kind == TYPE_BOOL);
+    CHECK(pos_call->type->kind == TYPE_BOOL);
+    CHECK(ok_assign->as.assign.sym == ok->as.var_def.sym);
+
+    CHECK(eq->type->kind == TYPE_BOOL);
+    CHECK(loop->as.while_stmt.cond->type->kind == TYPE_BOOL);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -758,6 +830,7 @@ int main(void)
     test_body_result();
     test_call_graph_with_explicit_types();
     test_return_type_inference();
+    test_boolthen();
     types_free_all();
     return TEST_RESULT();
 }

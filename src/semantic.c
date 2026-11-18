@@ -133,6 +133,7 @@ static void register_builtins(void)
     register_builtin("readLine", TYPE_STRING, 0, NULL);
     register_builtin("readInt", TYPE_INT, 0, NULL);
     register_builtin("readDouble", TYPE_DOUBLE, 0, NULL);
+    register_builtin("readBoolean", TYPE_BOOL, 0, NULL);
     register_builtin("toStr", TYPE_STRING, 1, p_any);
 
     TypeKind p_dbl[] = {TYPE_DOUBLE};
@@ -467,6 +468,16 @@ static Type *check_unop(AstNode *node)
     Type *op_type = check_expr(node->as.unop.operand);
     TokenType op = node->as.unop.op;
 
+    /* logical negation, requires Boolean operand (BOOLTHEN EXT.) */
+    if (op == TOKEN_NOT)
+    {
+        if (op_type->kind != TYPE_BOOL)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "unary operator '!' requires Boolean operand");
+        }
+        return op_type;
+    }
+
     if (op != TOKEN_PLUS && op != TOKEN_MINUS)
     {
         error_exit(ERR_INTERNAL, node->line, "unknown unary operator");
@@ -546,6 +557,15 @@ static Type *check_binop(AstNode *node)
         }
         error_exit(ERR_SEM_TYPE, node->line, "cannot compare incompatible types");
         return NULL;
+
+    case TOKEN_AND:
+    case TOKEN_OR:
+        /* short-circuit logical op. require Boolean operands => error 6 */
+        if (t1->kind != TYPE_BOOL || t2->kind != TYPE_BOOL)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "logical operators '&&' and '||' require Boolean operands");
+        }
+        return type_basic(TYPE_BOOL);
 
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown binary operator");
@@ -627,6 +647,9 @@ static Type *check_expr(AstNode *node)
         break;
     case NODE_UNIT_LIT:
         expr_type = type_basic(TYPE_UNIT);
+        break;
+    case NODE_BOOL_LIT:
+        expr_type = type_basic(TYPE_BOOL);
         break;
     case NODE_VAR:
         expr_type = check_var(node);
