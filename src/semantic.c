@@ -640,8 +640,7 @@ static Type *check_member(AstNode *node)
     /* value members dont have params, and are accessed without brackets */
     if (node->as.member.is_call)
     {
-        error_exit(ERR_SEM_TYPE, node->line,
-            "member '%s' cannot be called with brackets", mem_name);
+        error_exit(ERR_SEM_TYPE, node->line, "member '%s' cannot be called with brackets", mem_name);
     }
 
     /* .toString is supported on every value type -> String */
@@ -655,8 +654,7 @@ static Type *check_member(AstNode *node)
     {
         if (target_type->kind != TYPE_DOUBLE)
         {
-            error_exit(ERR_SEM_TYPE, node->line,
-                "member 'toInt' can be used only on Double");
+            error_exit(ERR_SEM_TYPE, node->line, "member 'toInt' can be used only on Double");
         }
         return type_basic(TYPE_INT);
     }
@@ -665,8 +663,7 @@ static Type *check_member(AstNode *node)
     {
         if (target_type->kind != TYPE_DOUBLE)
         {
-            error_exit(ERR_SEM_TYPE, node->line,
-                "member 'floor' can be used only on Double");
+            error_exit(ERR_SEM_TYPE, node->line, "member 'floor' can be used only on Double");
         }
         return type_basic(TYPE_DOUBLE);
     }
@@ -676,8 +673,7 @@ static Type *check_member(AstNode *node)
     {
         if (target_type->kind != TYPE_STRING)
         {
-            error_exit(ERR_SEM_TYPE, node->line,
-                "member 'length' can only be used on String");
+            error_exit(ERR_SEM_TYPE, node->line, "member 'length' can only be used on String");
         }
         return type_basic(TYPE_INT);
     }
