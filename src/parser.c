@@ -24,6 +24,14 @@ static void next_tok(void)
     current_token = scanner_next();
 }
 
+/* Expression starts with current_token, after it current_token is the token behind the expression */
+static AstNode *parse_expression(void)
+{
+    AstNode *expr = parse_expr_from(current_token);
+    next_tok();
+    return expr;
+}
+
 /**
  * @brief Skips any consecutive end-of-line (EOL) tokens.
  */
@@ -229,7 +237,7 @@ static AstNode *parse_var_def(void)
     }
 
     expect(TOKEN_ASSIGN, "'=' in variable definition");
-    AstNode *init_expr = parse_expr();
+    AstNode *init_expr = parse_expression();
 
     AstNode *var_node = ast_new(NODE_VAR_DEF, var_line);
     if (!var_node)
@@ -255,7 +263,7 @@ static AstNode *parse_if(void)
     int if_line = current_token.line;
     expect(TOKEN_KW_IF, "'if'");
 
-    AstNode *condition = parse_expr();
+    AstNode *condition = parse_expression();
     expect(TOKEN_KW_THEN, "'then'");
 
     AstNode *then_branch = parse_block_or_stmt();
@@ -297,7 +305,7 @@ static AstNode *parse_while(void)
     int w_line = current_token.line;
     expect(TOKEN_KW_WHILE, "'while'");
 
-    AstNode *w_cond = parse_expr();
+    AstNode *w_cond = parse_expression();
     expect(TOKEN_KW_DO, "'do'");
 
     AstNode *w_body = parse_block_or_stmt();
@@ -334,7 +342,7 @@ static AstNode *parse_for(void)
 
     expect(TOKEN_ARROW_LEFT, "'<-' in for loop");
 
-    AstNode *from_expr = parse_expr();
+    AstNode *from_expr = parse_expression();
 
     bool inclusive_flag = true;
     if (accept_contextual_kw("to"))
@@ -350,12 +358,12 @@ static AstNode *parse_for(void)
         error_exit(ERR_SYNTAX, current_token.line, "Expected 'to' or 'until' in for loop");
     }
 
-    AstNode *to_expr = parse_expr();
+    AstNode *to_expr = parse_expression();
 
     AstNode *step_expr = NULL;
     if (accept_contextual_kw("by"))
     {
-        step_expr = parse_expr();
+        step_expr = parse_expression();
     }
 
     AstNode *f_node = ast_new(NODE_FOR, f_line);
@@ -367,7 +375,7 @@ static AstNode *parse_for(void)
 
     while (accept(TOKEN_KW_IF))
     {
-        AstNode *guard_cond = parse_expr();
+        AstNode *guard_cond = parse_expression();
         if (!nodelist_push(&f_node->as.for_stmt.guards, guard_cond))
         {
             error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
@@ -403,7 +411,7 @@ static AstNode *parse_return(void)
     if (current_token.type != TOKEN_EOL && current_token.type != TOKEN_SEMICOLON &&
         current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF)
     {
-        ret_val = parse_expr();
+        ret_val = parse_expression();
     }
 
     AstNode *r_node = ast_new(NODE_RETURN, ret_line);
@@ -454,7 +462,7 @@ static AstNode *parse_stmt(void)
             next_tok();
             next_tok();
 
-            AstNode *a_val = parse_expr();
+            AstNode *a_val = parse_expression();
             AstNode *a_node = ast_new(NODE_ASSIGN, a_line);
             if (!a_node)
             {
@@ -466,13 +474,13 @@ static AstNode *parse_stmt(void)
             expect_stmt_end();
             return a_node;
         }
-        AstNode *expression = parse_expr();
+        AstNode *expression = parse_expression();
         expect_stmt_end();
         return expression;
     }
 
     default: {
-        AstNode *expression = parse_expr();
+        AstNode *expression = parse_expression();
         expect_stmt_end();
         return expression;
     }

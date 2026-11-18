@@ -1,0 +1,7 @@
+import ifj26.*
+
+def difference(a: Int, b: Int): Int = a - b
+
+@main def main(): Unit =
+  val result = difference(20, 5)
+  print(result)

@@ -24,16 +24,16 @@ Malé commity, každý řeší jednu věc a po každém musí jít kód přelož
 např. `feat(scanner): add string escape sequences`.
 
 ### Pull requesty
-PR do `main` musí schválit alespoň jeden další člen týmu a musí projít CI.
+PR do `main` musí projít přes CI workflow.
 
 ### Konce řádků
 Všechny soubory používají LF (vynuceno přes `.gitattributes`).
 
 ### Formát kódu
-TBA (zadání vyžaduje sjednocení formátování)
+Formátování se spouští přes `make format` a zda je zformátováno prozradí `make format-check`
 
 ## Další informace
-Projekt obsahuje jednoduchý CI workflow (GitHub Actions) pro ověření, zda lze kód přeložit. V budoucnu by bylo vhodné přidat i testy do složky `tests`
+Projekt obsahuje jednoduchý CI workflow (GitHub Actions) pro ověření, zda lze kód přeložit, je zformátovaný a procházejí všechny jednotkové testy.
 
 ## Překlad
 - `make` přeloží projekt do binárky `ifj26`

@@ -349,8 +349,11 @@ static AstNode *parse_call(Token id)
 {
     get_next_token();
     AstNode *call = ast_new(NODE_CALL, id.line);
-    call->as.call.name = id.value.s;
-    call->as.call.callee = NULL;
+
+    call->as.call.name = NULL;
+    call->as.call.callee = ast_new(NODE_VAR, id.line);
+    call->as.call.callee->as.var.name = id.value.s;
+
     nodelist_init(&call->as.call.args);
     parse_args(&call->as.call.args);
     return call;
