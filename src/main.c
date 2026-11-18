@@ -7,13 +7,18 @@
  * @author David Žižlavský
  */
 
+#include "codegen.h"
+#include "parser.h"
 #include "scanner.h"
+#include "semantic.h"
 #include <stdio.h>
 
 int main(void)
 {
     scanner_init(stdin);
-    // TODO: add parser, analysis, codegen here
+    AstNode *tree = parse_program();
+    semantic_analyze(tree);
+    cg_generate(tree, stdout);
     scanner_free();
     return 0;
 }

@@ -57,3 +57,9 @@ dkms.conf
 # Executables
 ifj26
 tests/bin/**
+
+# Temporary files
+input
+input.txt
+output
+output.txt
