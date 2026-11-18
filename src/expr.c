@@ -14,9 +14,14 @@ typedef enum
 
 #define PREC_TABLE_SIZE 6
 
-static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {{R, R, S, R, S, R}, {S, R, S, R, S, R},
-                                                                        {S, S, S, E, S, X}, {R, R, X, R, X, R},
-                                                                        {R, R, X, R, X, R}, {S, S, S, X, S, X}};
+static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {
+    {R, R, S, R, S, R},
+    {S, R, S, R, S, R},
+    {S, S, S, E, S, X},
+    {R, R, X, R, X, R},
+    {R, R, X, R, X, R},
+    {S, S, S, X, S, X}
+};
 
 static bool has_first_tok = false;
 static Token saved_first_tok;
@@ -143,6 +148,110 @@ static int get_top_terminal_index(PrecStack *s, int *stack_pos)
     return -1;
 }
 
+static bool has_operand_on_top(PrecStack *s)
+{
+    if (s->top < 0)
+    {
+        return false;
+    }
+    StackItem top = s->items[s->top];
+    if (top.type == ITEM_AST)
+    {
+        return true;
+    }
+    if (top.type == ITEM_TOKEN)
+    {
+        int idx = get_prec_index(top.data.token.type);
+        return idx == 4 || idx == 3;
+    }
+    return false;
+}
+
+static void parse_args(NodeList *args)
+{
+    if (peek_token().type == TOKEN_BRACKET_RIGHT)
+    {
+        get_next_token();
+        return;
+    }
+
+    while (true)
+    {
+        AstNode *arg = parse_expr();
+        if (!nodelist_push(args, arg))
+        {
+            error_exit(ERR_INTERNAL, 0, "List allocation error");
+        }
+
+        Token t = get_next_token();
+        if (t.type == TOKEN_COMMA)
+        {
+            continue;
+        }
+        if (t.type == TOKEN_BRACKET_RIGHT)
+        {
+            return;
+        }
+        error_exit(ERR_SYNTAX, t.line, "Expected ',' or ')' in argument list");
+    }
+}
+
+static AstNode *parse_call(Token id)
+{
+    get_next_token();
+    AstNode *call = ast_new(NODE_CALL, id.line);
+    call->as.call.name = id.value.s;
+    call->as.call.callee = NULL;
+    nodelist_init(&call->as.call.args);
+    parse_args(&call->as.call.args);
+    return call;
+}
+
+static AstNode *parse_postfix(AstNode *base)
+{
+    while (true)
+    {
+        Token t = peek_token();
+        if (t.type == TOKEN_DOT)
+        {
+            get_next_token();
+            Token name = get_next_token();
+            if (name.type != TOKEN_ID)
+            {
+                error_exit(ERR_SYNTAX, name.line, "Member name expected after '.'");
+            }
+
+            AstNode *m = ast_new(NODE_MEMBER, name.line);
+            m->as.member.target = base;
+            m->as.member.member_name = name.value.s;
+            m->as.member.is_call = false;
+            nodelist_init(&m->as.member.args);
+
+            if (peek_token().type == TOKEN_BRACKET_LEFT)
+            {
+                get_next_token();
+                m->as.member.is_call = true;
+                parse_args(&m->as.member.args);
+            }
+            base = m;
+        }
+        else if (t.type == TOKEN_BRACKET_LEFT)
+        {
+            get_next_token();
+            AstNode *call = ast_new(NODE_CALL, t.line);
+            call->as.call.name = NULL;
+            call->as.call.callee = base;
+            nodelist_init(&call->as.call.args);
+            parse_args(&call->as.call.args);
+            base = call;
+        }
+        else
+        {
+            return base;
+        }
+    }
+}
+
 static AstNode *make_leaf(Token t)
 {
     AstNode *node = NULL;
@@ -191,6 +300,11 @@ static AstNode *parse_expr_internal(void)
         Token next_t = peek_token();
         int input_idx = get_prec_index(next_t.type);
 
+        if (has_operand_on_top(&stack) && (input_idx == 4 || input_idx == 2))
+        {
+            input_idx = -1;
+        }
+
         int top_term_pos = -1;
         int top_idx = get_top_terminal_index(&stack, &top_term_pos);
 
@@ -208,6 +322,24 @@ static AstNode *parse_expr_internal(void)
         if (action == S)
         {
             Token consumed = get_next_token();
+
+            if (consumed.type == TOKEN_ID && peek_token().type == TOKEN_BRACKET_LEFT)
+            {
+                AstNode *call = parse_postfix(parse_call(consumed));
+                StackItem res = {.type = ITEM_AST, .data.node = call};
+                stack_push(&stack, res);
+                continue;
+            }
+
+            if (consumed.type == TOKEN_BRACKET_LEFT && peek_token().type == TOKEN_BRACKET_RIGHT)
+            {
+                get_next_token();
+                AstNode *unit = parse_postfix(ast_new(NODE_UNIT_LIT, consumed.line));
+                StackItem res = {.type = ITEM_AST, .data.node = unit};
+                stack_push(&stack, res);
+                continue;
+            }
+
             stack_insert_mark(&stack, top_term_pos + 1);
             StackItem item = {.type = ITEM_TOKEN, .data.token = consumed};
             stack_push(&stack, item);
@@ -245,7 +377,7 @@ static AstNode *parse_expr_internal(void)
 
             if (count == 1 && items[0].type == ITEM_TOKEN && get_prec_index(items[0].data.token.type) == 4)
             {
-                node = make_leaf(items[0].data.token);
+                node = parse_postfix(make_leaf(items[0].data.token));
             }
             else if (count == 3)
             {
@@ -256,7 +388,7 @@ static AstNode *parse_expr_internal(void)
                 if (left.type == ITEM_TOKEN && left.data.token.type == TOKEN_BRACKET_LEFT && op.type == ITEM_AST &&
                     right.type == ITEM_TOKEN && right.data.token.type == TOKEN_BRACKET_RIGHT)
                 {
-                    node = op.data.node;
+                    node = parse_postfix(op.data.node);
                 }
                 else if (left.type == ITEM_AST && op.type == ITEM_TOKEN && right.type == ITEM_AST)
                 {
