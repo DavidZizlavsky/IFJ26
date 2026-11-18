@@ -313,6 +313,11 @@ static void collect_calls(AstNode *node, size_t caller_idx)
         collect_calls(node->as.unop.operand, caller_idx);
         break;
 
+    case NODE_MEMBER:
+        collect_calls(node->as.member.target, caller_idx);
+        collect_calls_list(&node->as.member.args, caller_idx);
+        break;
+
     default:
         /* literals/identifiers cant call funct */
         break;
@@ -622,6 +627,63 @@ static Type *check_call(AstNode *node)
 }
 
 /*
+ * Value members are accessed trough dot notation expr.id (section 5.4):
+ * check target expression type, return result type of built-in member.
+ */
+static Type *check_member(AstNode *node)
+{
+    AstNode *target = node->as.member.target;
+    const char *mem_name = node->as.member.member_name;
+
+    Type *target_type = check_expr(target);
+
+    /* value members dont have params, and are accessed without brackets */
+    if (node->as.member.is_call)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "member '%s' cannot be called with brackets", mem_name);
+    }
+
+    /* .toString is supported on every value type -> String */
+    if (strcmp(mem_name, "toString") == 0)
+    {
+        return type_basic(TYPE_STRING);
+    }
+
+    /* .toInt and .floor require Double target */
+    if (strcmp(mem_name, "toInt") == 0)
+    {
+        if (target_type->kind != TYPE_DOUBLE)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "member 'toInt' can be used only on Double");
+        }
+        return type_basic(TYPE_INT);
+    }
+
+    if (strcmp(mem_name, "floor") == 0)
+    {
+        if (target_type->kind != TYPE_DOUBLE)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "member 'floor' can be used only on Double");
+        }
+        return type_basic(TYPE_DOUBLE);
+    }
+
+    /* .length requires String target -> Int */
+    if (strcmp(mem_name, "length") == 0)
+    {
+        if (target_type->kind != TYPE_STRING)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "member 'length' can only be used on String");
+        }
+        return type_basic(TYPE_INT);
+    }
+
+    /* unknown member name => error 3 */
+    error_exit(ERR_SEM_UNDEF, node->line, "undefined member '%s'", mem_name);
+    return NULL;
+}
+
+/*
  * Type checking of expressions (synthetic attribute = E.type in AST).
  * After finding type of an expression it saves it into node.
  */
@@ -662,6 +724,9 @@ static Type *check_expr(AstNode *node)
         break;
     case NODE_CALL:
         expr_type = check_call(node);
+        break;
+    case NODE_MEMBER:
+        expr_type = check_member(node);
         break;
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown expression node");
