@@ -12,16 +12,33 @@ typedef enum
     X
 } PrecAction;
 
-#define PREC_TABLE_SIZE 6
+enum
+{
+    IDX_UNOP,
+    IDX_MUL,
+    IDX_ADD,
+    IDX_REL,
+    IDX_EQ,
+    IDX_AND,
+    IDX_OR,
+    IDX_LPAR,
+    IDX_RPAR,
+    IDX_ID,
+    IDX_END
+};
+
+#define PREC_TABLE_SIZE 11
 
 static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {
-    {R, R, S, R, S, R},
-    {S, R, S, R, S, R},
-    {S, S, S, E, S, X},
-    {R, R, X, R, X, R},
-    {R, R, X, R, X, R},
-    {S, S, S, X, S, X}
-};
+    {S, R, R, R, R, R, R, S, R, S, R}, {S, R, R, R, R, R, R, S, R, S, R}, {S, S, R, R, R, R, R, S, R, S, R},
+    {S, S, S, X, R, R, R, S, R, S, R}, {S, S, S, S, X, R, R, S, R, S, R}, {S, S, S, S, S, R, R, S, R, S, R},
+    {S, S, S, S, S, S, R, S, R, S, R}, {S, S, S, S, S, S, S, S, E, S, X}, {X, R, R, R, R, R, R, X, R, X, R},
+    {X, R, R, R, R, R, R, X, R, X, R}, {S, S, S, S, S, S, S, S, X, S, X}};
+
+static bool is_binop_idx(int idx)
+{
+    return idx == IDX_MUL || idx == IDX_ADD || idx == IDX_REL || idx == IDX_EQ || idx == IDX_AND || idx == IDX_OR;
+}
 
 static bool has_first_tok = false;
 static Token saved_first_tok;
@@ -49,23 +66,37 @@ static int get_prec_index(TokenType type)
 {
     switch (type)
     {
+    case TOKEN_NOT:
+        return IDX_UNOP;
     case TOKEN_MUL:
     case TOKEN_DIV:
-        return 0;
+        return IDX_MUL;
     case TOKEN_PLUS:
     case TOKEN_MINUS:
-        return 1;
+        return IDX_ADD;
+    case TOKEN_LESS_THAN:
+    case TOKEN_LESS_OR_EQUAL:
+    case TOKEN_GREATER_THAN:
+    case TOKEN_GREATER_OR_EQUAL:
+        return IDX_REL;
+    case TOKEN_EQUAL:
+    case TOKEN_NOT_EQUAL:
+        return IDX_EQ;
+    case TOKEN_AND:
+        return IDX_AND;
+    case TOKEN_OR:
+        return IDX_OR;
     case TOKEN_BRACKET_LEFT:
-        return 2;
+        return IDX_LPAR;
     case TOKEN_BRACKET_RIGHT:
-        return 3;
+        return IDX_RPAR;
     case TOKEN_ID:
     case TOKEN_INT_LITERAL:
     case TOKEN_DOUBLE_LITERAL:
     case TOKEN_STRING_LITERAL:
     case TOKEN_KW_TRUE:
     case TOKEN_KW_FALSE:
-        return 4;
+        return IDX_ID;
     default:
         return -1;
     }
@@ -81,6 +112,7 @@ typedef enum
 typedef struct
 {
     StackItemType type;
+    int idx;
     union {
         Token token;
         AstNode *node;
@@ -129,6 +161,7 @@ static void stack_insert_mark(PrecStack *s, int pos)
         s->items[i + 1] = s->items[i];
     }
     s->items[pos].type = ITEM_SHIFT_MARK;
+    s->items[pos].idx = -1;
     s->top++;
 }
 
@@ -140,7 +173,7 @@ static int get_top_terminal_index(PrecStack *s, int *stack_pos)
         {
             if (stack_pos)
                 *stack_pos = i;
-            return get_prec_index(s->items[i].data.token.type);
+            return s->items[i].idx;
         }
     }
     if (stack_pos)
@@ -159,12 +192,16 @@ static bool has_operand_on_top(PrecStack *s)
     {
         return true;
     }
-    if (top.type == ITEM_TOKEN)
+    return top.type == ITEM_TOKEN && (top.idx == IDX_ID || top.idx == IDX_RPAR);
+}
+
+static int get_input_index(Token t, PrecStack *s)
+{
+    if (t.type == TOKEN_MINUS)
     {
-        int idx = get_prec_index(top.data.token.type);
-        return idx == 4 || idx == 3;
+        return has_operand_on_top(s) ? IDX_ADD : IDX_UNOP;
     }
-    return false;
+    return get_prec_index(t.type);
 }
 
 static void parse_args(NodeList *args)
@@ -298,9 +335,9 @@ static AstNode *parse_expr_internal(void)
     while (!done)
     {
         Token next_t = peek_token();
-        int input_idx = get_prec_index(next_t.type);
+        int input_idx = get_input_index(next_t, &stack);
 
-        if (has_operand_on_top(&stack) && (input_idx == 4 || input_idx == 2))
+        if (has_operand_on_top(&stack) && (input_idx == IDX_ID || input_idx == IDX_LPAR || input_idx == IDX_UNOP))
         {
             input_idx = -1;
         }
@@ -308,14 +345,14 @@ static AstNode *parse_expr_internal(void)
         int top_term_pos = -1;
         int top_idx = get_top_terminal_index(&stack, &top_term_pos);
 
-        if (top_idx == -1 && (input_idx == -1 || input_idx == 3))
+        if (top_idx == -1 && (input_idx == -1 || input_idx == IDX_RPAR))
         {
             done = true;
             break;
         }
 
-        int row = (top_idx == -1) ? (PREC_TABLE_SIZE - 1) : top_idx;
-        int col = (input_idx == -1) ? (PREC_TABLE_SIZE - 1) : input_idx;
+        int row = (top_idx == -1) ? IDX_END : top_idx;
+        int col = (input_idx == -1) ? IDX_END : input_idx;
 
         PrecAction action = prec_table[row][col];
 
@@ -341,13 +378,13 @@ static AstNode *parse_expr_internal(void)
             }
 
             stack_insert_mark(&stack, top_term_pos + 1);
-            StackItem item = {.type = ITEM_TOKEN, .data.token = consumed};
+            StackItem item = {.type = ITEM_TOKEN, .idx = input_idx, .data.token = consumed};
             stack_push(&stack, item);
         }
         else if (action == E)
         {
             Token consumed = get_next_token();
-            StackItem item = {.type = ITEM_TOKEN, .data.token = consumed};
+            StackItem item = {.type = ITEM_TOKEN, .idx = input_idx, .data.token = consumed};
             stack_push(&stack, item);
         }
         else if (action == R)
@@ -375,9 +412,20 @@ static AstNode *parse_expr_internal(void)
 
             AstNode *node = NULL;
 
-            if (count == 1 && items[0].type == ITEM_TOKEN && get_prec_index(items[0].data.token.type) == 4)
+            if (count == 1 && items[0].type == ITEM_TOKEN && items[0].idx == IDX_ID)
             {
                 node = parse_postfix(make_leaf(items[0].data.token));
+            }
+            else if (count == 2)
+            {
+                StackItem op = items[1];
+                StackItem operand = items[0];
+                if (op.type == ITEM_TOKEN && op.idx == IDX_UNOP && operand.type == ITEM_AST)
+                {
+                    node = ast_new(NODE_UNOP, op.data.token.line);
+                    node->as.unop.op = op.data.token.type;
+                    node->as.unop.operand = operand.data.node;
+                }
             }
             else if (count == 3)
             {
@@ -390,16 +438,13 @@ static AstNode *parse_expr_internal(void)
                 {
                     node = parse_postfix(op.data.node);
                 }
-                else if (left.type == ITEM_AST && op.type == ITEM_TOKEN && right.type == ITEM_AST)
+                else if (left.type == ITEM_AST && op.type == ITEM_TOKEN && right.type == ITEM_AST &&
+                         is_binop_idx(op.idx))
                 {
-                    int op_idx = get_prec_index(op.data.token.type);
-                    if (op_idx == 0 || op_idx == 1)
-                    {
-                        node = ast_new(NODE_BINOP, op.data.token.line);
-                        node->as.binop.op = op.data.token.type;
-                        node->as.binop.left = left.data.node;
-                        node->as.binop.right = right.data.node;
-                    }
+                    node = ast_new(NODE_BINOP, op.data.token.line);
+                    node->as.binop.op = op.data.token.type;
+                    node->as.binop.left = left.data.node;
+                    node->as.binop.right = right.data.node;
                 }
             }
 
