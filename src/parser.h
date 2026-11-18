@@ -11,7 +11,9 @@
 #define PARSER_H
 
 #include "ast.h"
+#include "scanner.h"
 
 AstNode *parse_program(void);
+Type *parse_type_external(Token *after);
 
 #endif // PARSER_H
