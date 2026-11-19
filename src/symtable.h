@@ -16,85 +16,130 @@
 
 typedef struct SymTable SymTable;
 
+/**
+ * @brief Data stored for one symbol in the ST
+ */
 typedef struct SymData
 {
-    char *name;       /* Name of var/function */
-    bool is_function; /* True == function, false == variable */
+    char *name;       /* Name of variable or function */
+    bool is_function; /* True if function, false if variable */
     Type *type;       /* Data type from types.h */
-    bool defined;     /* True if already defined (not just declared) */
-    bool is_mutable;  /* True if mutable (can be reassigned) */
-    int id;           /* Unique ID for the symbol (used for code generation) */
-    /* !! Ill add more attributes later !! */
+    bool defined;     /* True if already defined */
+    bool is_mutable;  /* True if mutable (var), false if val */
+    int id;           /* Unique symbol ID */
 } SymData;
 
-/*
- * Init and ret new empty sym table
+/**
+ * @brief Initializes a new empty ST
+ *
+ * @return Pointer to the new ST, NULL if allocation fails
  */
 SymTable *symtable_init(void);
 
-/*
- * Inserts a new symbol into the table.
- * Returns true == success, false ==memory alloc failed / symbol already exists.
+/**
+ * @brief Inserts a new symbol into the ST
+ *
+ * @param table Pointer to ST
+ * @param name Name of the symbol (key)
+ * @param data Symbol attributes to store
+ * @return True on success, false if symbol already exists or allocation fails
  */
 bool symtable_insert(SymTable *table, const char *name, SymData *data);
 
-/*
- * Searches for symbol by its name.
- * Pointer => SymData if found, or NULL if doesn't exist.
+/**
+ * @brief Searches for a symbol in the table by its name
+ *
+ * @param table Pointer to ST
+ * @param name Name of the symbol (key)
+ * @return Pointer to SymData if found, NULL if not
  */
 SymData *symtable_find(SymTable *table, const char *name);
 
-/*
- * Clears the symbol table and frees all associated memory
+/**
+ * @brief Clears the ST and frees all allocated memory
+ *
+ * @param table Pointer to ST
  */
 void symtable_free(SymTable *table);
 
-/* Returns id that will be assigned to the next inserted symbol */
+/**
+ * @brief Gets the ID that will be assigned to the next inserted symbol
+ *
+ * @return Next symbol ID
+ */
 int symtable_peek_next_id(void);
 
-/*
- * Stack structure of symbol tables for nested blocks (B0, B1, B2...).
- * Works as ADT TStack (inspired by IAL 3.), one sym table for each block.
+/**
+ * @brief Stack of ST for nested blocks (B0, B1, B2...)
+ *
+ * @note Works as ADT TStack from IAL, one ST per block
  */
 typedef struct ScopeStack ScopeStack;
 
-/*
- * Init and ret empty stack (InitStack). still not opening blocks.
+/**
+ * @brief Initializes an empty TS stack (InitStack)
+ *
+ * @note No block is opened at the start
+ *
+ * @return Pointer to the new stack, NULL if allocation fails
  */
 ScopeStack *scope_init(void);
 
-/*
- * when going in a new block (Push) - push a new sym table to top of the stack.
- * Returns true == success, false == memory alloc failed.
+/**
+ * @brief Opens a new block and pushes its TS onto the stack (Push)
+ *
+ * @param stack Pointer to TS stack
+ *
+ * @return True on success, false if allocation fails
  */
 bool scope_push(ScopeStack *stack);
 
-/*
- * when leaving a block (Pop) - remove top block from active stack.
- * symbols have to stay in permanent memory for code generation.
+/**
+ * @brief Leaves current block and removes its TS from active stack (Pop)
+ *
+ * @note Symbols stay in permanent memory for codegen
+ *
+ * @param stack Pointer to TS stack
  */
 void scope_pop(ScopeStack *stack);
 
-/*
- * Inserts a new symbol into the top block (Top).
- * Returns true == success, False == already defined in this block / no memory.
+/**
+ * @brief Inserts a new symbol into the top block (Top)
+ *
+ * @param stack Pointer to TS stack
+ * @param name Name of the symbol
+ * @param data Symbol attributes to store
+ *
+ * @return True on success, false if already defined in this block or allocation fails
  */
 bool scope_insert(ScopeStack *stack, const char *name, SymData *data);
 
-/*
- * Searches for symbol from the top block down to the main block (B0).
- * Pointer => SymData if found, or NULL if doesn't exist.
+/**
+ * @brief Searches for a symbol from top block down to main block B0
+ *
+ * @param stack Pointer to TS stack
+ * @param name Name of the symbol
+ *
+ * @return Pointer to SymData if found, NULL if not
  */
 SymData *scope_find(ScopeStack *stack, const char *name);
 
-/*
- * Searches only in the current top block of the stack.
- * Used to check for redefinition in the same block.
+/**
+ * @brief Searches for a symbol only in the current top block
+ *
+ * @note Used for redefinition check in the same block
+ *
+ * @param stack Pointer to TS stack
+ * @param name Name of the symbol
+ *
+ * @return Pointer to SymData if found, NULL if not
  */
 SymData *scope_find_current(ScopeStack *stack, const char *name);
 
-/*
- * Clears the stack and frees all symbol tables (including closed blocks).
+/**
+ * @brief Clears the stack and frees all TS including closed blocks
+ *
+ * @param stack Pointer to TS stack
  */
 void scope_free(ScopeStack *stack);
 

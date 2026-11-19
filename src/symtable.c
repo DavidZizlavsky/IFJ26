@@ -17,64 +17,57 @@
 #include <stdlib.h>
 #include <string.h>
 
-/*
- * Its appropriate dimensioning size of mapping field TRP, so if is even to prime number
- * then any step allows going through all elements of the mapping array (Max+1).
- */
+/* Prime size of TRP mapping array (Max+1) so any step visits all slots */
 #define SYMTABLE_SIZE 17
 
-/*
- * TRP with open addressing - implicit chaining of synonyms
- * Linear method for defining of the step: h(k, i) = (h(k) + C*i) % (Max+1)
- * for step C = 1 applies: a(i+1) = a(i) + 1
- */
+/* Linear probing step C = 1: h(k, i) = (h(k) + C*i) % (Max+1) */
 #define SYMTABLE_STEP 1
 
-/*
- * For the right use of TRP with implicit chaining of synonyms, the table array is dimensioned
- * so that its maximum fill ratio (ratio Nakt/Max) is not greater than
- * approximately 0.6 - 0.7.
- */
+/* Max TRP fill ratio (Nakt/Max <= 0.6) for implicit chaining */
 #define SYMTABLE_MAX_FILL 0.6
 
-/* Unique id for symbol. to prevent collision */
+/* Counter for unique symbol IDs */
 static int symtable_next_id = 0;
 
-/* Table with scattered elements (TRP) implemented as a circular array */
+/**
+ * @brief Hash table (TRP) implemented as a circular array
+ */
 struct SymTable
 {
     SymData **table; /* mapping space (<0..Max>) */
-    size_t size;     /* Max+1 - size of the mapping array */
-    size_t count;    /* Nakt - current number of stored elements */
+    size_t size;     /* Array size (Max+1) */
+    size_t count;    /* Current number of items (Nakt) */
 };
 
-/*
- * Dynamic structure for one block of the program (B0, B1, B2 (inspired by IFJ 5. lect.)).
- * connected via pointers so we can search from top of the stack down to main block B0.
+/**
+ * @brief One program block (B0, B1, B2...) on TS-stack
  */
 typedef struct Scope
 {
-    SymTable *table;
+    SymTable *table;      /* TS for this block */
     struct Scope *parent; /* pointer to outer block (B1 -> B0), NULL == main block B0 */
     struct Scope *next;   /* pointer to next block in permanent memory so it can be freed */
 } Scope;
 
-/*
- * Stack structure of symbol tables viz IAL lectures.
- * When leaving a block (by Pop), the block is removed from active stack (top),
- * but stays in permanent memory for code generation. After that we can free them at once
+/**
+ * @brief Stack of TS for nested blocks
+ *
+ * @note Closed blocks are removed from top but kept in all list for codegen
  */
 struct ScopeStack
 {
-    Scope *top; /* top of active stack (Top)*/
-    Scope *all; /* list of all created blocks in permanent memory (even closed ones) */
+    Scope *top; /* Top of active TS-stack */
+    Scope *all; /* All created blocks in permanent memory */
 };
 
-/*
- * Mapping function divided into two stages:
- * 1. stage: conversion of the key (string) to a natural number K (using BKDR hash).
- * 2. stage: conversion of the natural number to the bounds of the array using the modulo operation:
- *    h0(K) = K mod (Max+1) -> performed in the symtable_find_index function.
+/**
+ * @brief Computes BKDR hash of a symbol key (stage 1 of mapping function)
+ *
+ * @note Stage 2 (K mod (Max+1)) is done in symtable_find_index
+ *
+ * @param name Symbol key string
+ *
+ * @return Hash value K
  */
 static unsigned int symtable_hash(const char *name)
 {
@@ -89,7 +82,13 @@ static unsigned int symtable_hash(const char *name)
     return hash;
 }
 
-/* Helper function for testing if the array size (Max+1) is prime number */
+/**
+ * @brief Checks if a number is prime
+ *
+ * @param n Number to test
+ *
+ * @return True if prime, false if not
+ */
 static bool is_prime(size_t n)
 {
     if (n < 2)
@@ -106,7 +105,15 @@ static bool is_prime(size_t n)
     return true;
 }
 
-/* Helper function to find the next prime number >= n to maintain prime size of the array */
+/**
+ * @brief Finds the smallest prime number greater than or equal to n
+ *
+ * @note Keeps TRP array size (Max+1) prime after resizing
+ *
+ * @param n Starting value
+ *
+ * @return Next prime number
+ */
 static size_t next_prime(size_t n)
 {
     while (!is_prime(n))
@@ -116,13 +123,16 @@ static size_t next_prime(size_t n)
     return n;
 }
 
-/*
- * Searching cycle - linear step:
- * - Starts at index ind0 = h0(K) = K mod (Max+1).
- * - Ends successfully when an element with the desired key is found, or unsuccessfully when
- *   the end of the synonym list is reached (empty element NULL = search marker).
- * - Index of the next element while respecting the circularity of the array:
- *   ind_(i+1) = (ind_i + step) mod (Max+1), for step 1: a(i+1) = a(i) + 1.
+/**
+ * @brief Finds index of key or first empty slot in TRP using linear probing
+ *
+ * @note Starts at h0(K) = K mod (Max+1) and steps with (ind + step) % size until match or NULL marker
+ *
+ * @param table Mapping array
+ * @param size Size of mapping array (Max+1)
+ * @param name Symbol key to search
+ *
+ * @return Index of matching symbol or empty slot
  */
 static size_t symtable_find_index(SymData **table, size_t size, const char *name)
 {
@@ -135,12 +145,13 @@ static size_t symtable_find_index(SymData **table, size_t size, const char *name
     return ind;
 }
 
-/*
- * Enlarging the table - expanding array :
- * - Whenever space is needed (fill ratio Nakt/Max is exceeded), the array size is doubled
- *   and rounded up to the nearest prime number.
- * - New memory space is allocated and elements from the old array are moved
- *   (rehashed) to the new space.
+/**
+ * @brief Expands TRP array and rehashes all stored symbols
+ *
+ * @note Doubles array size and rounds up to next prime when Nakt/Max exceeds limit
+ *
+ * @param table Pointer to TS
+ * @return True on success, false if allocation fails
  */
 static bool symtable_resize(SymTable *table)
 {
@@ -166,6 +177,11 @@ static bool symtable_resize(SymTable *table)
     return true;
 }
 
+/**
+ * @brief Initializes a new empty TS
+ *
+ * @return Pointer to new TS, NULL if allocation fails
+ */
 SymTable *symtable_init(void)
 {
     SymTable *symtable = malloc(sizeof(SymTable));
@@ -184,6 +200,13 @@ SymTable *symtable_init(void)
     return symtable;
 }
 
+/**
+ * @brief Searches for a symbol in TS by name
+ *
+ * @param table Pointer to TS
+ * @param name Name of the symbol
+ * @return Pointer to SymData if found, NULL if not
+ */
 SymData *symtable_find(SymTable *table, const char *name)
 {
     if (!table || !name)
@@ -191,14 +214,18 @@ SymData *symtable_find(SymTable *table, const char *name)
         return NULL;
     }
     size_t ind = symtable_find_index(table->table, table->size, name);
-    return table->table[ind]; /* returns NULL, if we reached an empty element */
+    return table->table[ind]; /* returns NULL, if reached an empty element */
 }
 
-/*
- * Insert operation:
- * - Inserts a new synonym at the first available position (end of the synonym list).
- * - The maximum capacity TRP for the array range <0..Max> is Max - at least one element must remain as a marker.
- * - The maximum fill ratio Nakt/Max <= 0.6 is monitored.
+/**
+ * @brief Inserts a new symbol into TS at the first free slot
+ *
+ * @note Keeps at least one NULL marker slot and resizes when Nakt/Max > 0.6
+ *
+ * @param table Pointer to TS
+ * @param name Name of the symbol
+ * @param data Symbol attributes to store
+ * @return True on success, false if key exists or allocation fails
  */
 bool symtable_insert(SymTable *table, const char *name, SymData *data)
 {
@@ -210,17 +237,17 @@ bool symtable_insert(SymTable *table, const char *name, SymData *data)
     size_t ind = symtable_find_index(table->table, table->size, name);
     if (table->table[ind] != NULL)
     {
-        return false; /* key is already in the table */
+        return false; /* key is already in ST */
     }
 
-    /* Check fill ratio Nakt/Max, where Max = size - 1 */
+    /* check fill ratio Nakt/Max (Max = size - 1) */
     if (table->count + 1 > (table->size - 1) * SYMTABLE_MAX_FILL)
     {
         if (!symtable_resize(table))
         {
             return false;
         }
-        /* After resizing the array (Max+1), the key must be remapped */
+        /* remap key after resize */
         ind = symtable_find_index(table->table, table->size, name);
     }
 
@@ -243,6 +270,11 @@ bool symtable_insert(SymTable *table, const char *name, SymData *data)
     return true;
 }
 
+/**
+ * @brief Frees all symbols and memory of TS
+ *
+ * @param table Pointer to TS
+ */
 void symtable_free(SymTable *table)
 {
     if (!table)
@@ -261,14 +293,20 @@ void symtable_free(SymTable *table)
     free(table);
 }
 
+/**
+ * @brief Gets the ID that will be assigned to the next inserted symbol
+ *
+ * @return Next symbol ID
+ */
 int symtable_peek_next_id(void)
 {
     return symtable_next_id;
 }
 
-/*
- * InitStack - creates empty stack of symbol tables (TS-zasobnik).
- * No block (B0, B1...) is opened at the start => top is NULL.
+/**
+ * @brief Initializes an empty TS-stack (InitStack)
+ *
+ * @return Pointer to new stack, NULL if allocation fails
  */
 ScopeStack *scope_init(void)
 {
@@ -283,11 +321,14 @@ ScopeStack *scope_init(void)
     return stack;
 }
 
-/*
- * Entering a new block (Push):
- * Creates new block with its own TRP table and puts it on top of TS-stack.
- * it also links to 'all' list so symbols stay in permanent memory after Pop.
- * inspired by IAL 1. homework
+/**
+ * @brief Pushes a new block with its own TS onto TS-stack (Push)
+ *
+ * @note Links the block to all list so symbols stay in permanent memory after Pop
+ *
+ * @param stack Pointer to TS-stack
+ *
+ * @return True = success, false = allocation failed
  */
 bool scope_push(ScopeStack *stack)
 {
@@ -309,20 +350,23 @@ bool scope_push(ScopeStack *stack)
         return false;
     }
 
-    /* push new block to top of active stack (parent -> outer block) */
+    /* push to active TS-stack */
     new_scope->parent = stack->top;
     stack->top = new_scope;
 
-    /* add to permanent memory list (for codegen and later freeing) */
+    /* keep in permanent memory list (bcs of codegen and freeing)*/
     new_scope->next = stack->all;
     stack->all = new_scope;
 
     return true;
 }
 
-/*
- * Leaving a block (Pop) - outer block becomes the new top of TS-stack.
- * Closed block B2 is not freed here, it stays in permanent memory
+/**
+ * @brief Removes top block from active TS-stack (Pop)
+ *
+ * @note Closed block stays in permanent memory until scope_free
+ *
+ * @param stack Pointer to TS-stack
  */
 void scope_pop(ScopeStack *stack)
 {
@@ -333,9 +377,14 @@ void scope_pop(ScopeStack *stack)
     stack->top = stack->top->parent;
 }
 
-/*
- * Inserts symbol into the current block on top of TS-stack.
- * Returns false if it didnt open block or when symbol is already in that block.
+/**
+ * @brief Inserts a symbol into the current top block of TS-stack
+ *
+ * @param stack Pointer to TS-stack
+ * @param name Name of the symbol
+ * @param data Symbol attributes to store
+ *
+ * @return True on success, false if no block is open or symbol already exists
  */
 bool scope_insert(ScopeStack *stack, const char *name, SymData *data)
 {
@@ -346,9 +395,13 @@ bool scope_insert(ScopeStack *stack, const char *name, SymData *data)
     return symtable_insert(stack->top->table, name, data);
 }
 
-/*
- * Searches only in the current block on top of TS-stack (Top).
- * Used for checking if variable is redefined in the same block.
+/**
+ * @brief Searches for a symbol only in the current top block (Top)
+ *
+ * @param stack Pointer to TS-stack
+ * @param name Name of the symbol
+ *
+ * @return Pointer to SymData if found, NULL if not
  */
 SymData *scope_find_current(ScopeStack *stack, const char *name)
 {
@@ -361,9 +414,13 @@ SymData *scope_find_current(ScopeStack *stack, const char *name)
     return symtable_find(current_table, name);
 }
 
-/*
- * Searching in symbol table (from top of stack down to main block as shown in IFJ 5. lecture)
- * Searches TS-stack from the top block down to the bottom (main block B0).
+/**
+ * @brief Searches for a symbol from top block down to main block B0
+ *
+ * @param stack Pointer to TS-stack
+ * @param name Name of the symbol
+ *
+ * @return Pointer to SymData if found, NULL if not
  */
 SymData *scope_find(ScopeStack *stack, const char *name)
 {
@@ -386,9 +443,10 @@ SymData *scope_find(ScopeStack *stack, const char *name)
     return NULL;
 }
 
-/*
- * frees all symbol tables from permanent memory and the stack itself.
- * taken from lectures
+/**
+ * @brief Frees all TS in permanent memory and the stack itself
+ *
+ * @param stack Pointer to TS-stack
  */
 void scope_free(ScopeStack *stack)
 {
