@@ -12,27 +12,41 @@
 
 typedef struct AstNode AstNode;
 
-/*
- * Main funct for AST analysys
- * Performs all passes, fills in types and links to the sym table.
- * Exits with error_exit on semantic error.
+/**
+ * @brief Main function for semantic analysis of AST
+ *
+ * @note Runs all passes, fills types and links to TS, exits on semantic error
+ *
+ * @param program Root AST node of the program
  */
 void semantic_analyze(AstNode *program);
 
-/*
- * Helper functions for individual semantic passes
+/**
+ * @brief Pass 1: registers functions into main block B0 and checks entry function
+ *
+ * @param program Root AST node of the program
  */
-
-/* 1 - Register functions and check for 'main' function */
 void semantic_pass_register_funcs(AstNode *program);
 
-/* 2 - sets return types for functions by dependencies */
+/**
+ * @brief Pass 2: checks recursion and orders functions by call dependencies
+ *
+ * @param program Root AST node of the program
+ */
 void semantic_pass_infer_types(AstNode *program);
 
-/* 3 - type control, return rules control, handles errors 3-10 */
+/**
+ * @brief Pass 3: checks function bodies, types and return rules (errors 3-10)
+ *
+ * @param program Root AST node of the program
+ */
 void semantic_pass_check_bodies(AstNode *program);
 
-/* Frees symbol tables (Call after code generation). AST pointers stored in them */
+/**
+ * @brief Frees all TS and helper data used during semantic analysis
+ *
+ * @note Call after code generation because AST nodes point into TS
+ */
 void semantic_free(void);
 
 #endif /* SEMANTIC_H */
