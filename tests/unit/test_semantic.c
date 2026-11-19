@@ -188,6 +188,20 @@ static AstNode *while_stmt(AstNode *cond, AstNode *body)
     return n;
 }
 
+/* for loop over Int range 'for name <- from to to by step do body' (CONTROL) */
+static AstNode *for_range(const char *name, AstNode *from, AstNode *to, AstNode *step, AstNode *body)
+{
+    AstNode *n = ast_new(NODE_FOR, 1);
+    n->as.for_stmt.iter_name = str_dup(name);
+    n->as.for_stmt.from = from;
+    n->as.for_stmt.to = to;
+    n->as.for_stmt.step = step;
+    n->as.for_stmt.inclusive = true;
+    nodelist_init(&n->as.for_stmt.guards);
+    n->as.for_stmt.body = body;
+    return n;
+}
+
 static AstNode *ret(AstNode *value)
 {
     AstNode *n = ast_new(NODE_RETURN, 1);
@@ -1041,6 +1055,67 @@ static void test_if_expression(void)
     ast_free(prog);
 }
 
+/*
+ * CONTROL - for loop:
+ * val n = 10
+ * var sum = 0
+ * for i <- 1 to n by 2 if i != 3 do
+ *   sum = sum + i
+ * val i = "after"           (iterator is not visible after the loop)
+ */
+static void test_for_loop(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *n = var_def("n", false, NULL, lit_int());
+    AstNode *sum = var_def("sum", true, NULL, lit_int());
+
+    AstNode *to = var("n");
+    AstNode *guard_i = var("i");
+    AstNode *guard = binop(TOKEN_NOT_EQUAL, guard_i, lit_int());
+
+    AstNode *loop_body = block();
+    AstNode *body_i = var("i");
+    AstNode *sum_assign = assign("sum", binop(TOKEN_PLUS, var("sum"), body_i));
+    add(loop_body, sum_assign);
+
+    AstNode *step = lit_int();
+    step->as.i = 2;
+    AstNode *loop = for_range("i", lit_int(), to, step, loop_body);
+    nodelist_push(&loop->as.for_stmt.guards, guard);
+
+    AstNode *after = var_def("i", false, NULL, lit_string());
+
+    add(body, n);
+    add(body, sum);
+    add(body, loop);
+    add(body, after);
+
+    semantic_analyze(prog);
+
+    /* iterator: new immutable Int symbol saved in for node (codegen) */
+    SymData *iter = loop->as.for_stmt.sym;
+    CHECK(iter != NULL);
+    CHECK(iter->type->kind == TYPE_INT);
+    CHECK(!iter->is_mutable);
+
+    /* bounds are checked in outer block, iterator is used in guard and body */
+    CHECK(to->as.var.sym == n->as.var_def.sym);
+    CHECK(guard_i->as.var.sym == iter);
+    CHECK(guard->type->kind == TYPE_BOOL);
+    CHECK(body_i->as.var.sym == iter);
+    CHECK(sum_assign->as.assign.sym == sum->as.var_def.sym);
+
+    /* loop is a statement => Unit, 'i' after loop is a new variable */
+    CHECK(loop->type->kind == TYPE_UNIT);
+    CHECK(after->as.var_def.sym != iter);
+    CHECK(after->as.var_def.sym->type->kind == TYPE_STRING);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -1058,6 +1133,7 @@ int main(void)
     test_valmem();
     test_lambdas();
     test_if_expression();
+    test_for_loop();
     types_free_all();
     return TEST_RESULT();
 }
