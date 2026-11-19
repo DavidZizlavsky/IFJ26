@@ -14,31 +14,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-/**
- * Stack of symbol tables
- * bottom one is the one which holds the functions
- * top one is the analyzed function scope
- */
+/* TS-stack for analyzed scopes (bottom block B0 holds functions) */
 static ScopeStack *scopes = NULL;
 
-/**
- * functions for pass 1 --------------------------------------------------------------------------------
- */
+/* --- Pass 1 helpers --- */
 
-/*
- * Inserts one user function (into B0 main block)
- * Stores number and types of parameters + return type. (inspired ny IFJ 5. lect.)
+/**
+ * @brief Inserts a user function into main block B0 of TS
+ *
+ * @note Stores parameter count, parameter types and return type (TYPE_UNKNOWN if not specified by header)
+ *
+ * @param func AST node of function definition
  */
 static void register_function(AstNode *func)
 {
     const char *name = func->as.func.name;
 
-    /* function overload is not allowed (redefinition = error 4) */
+    /* function overload is not allowed => error 4 */
     if (scope_find_current(scopes, name) != NULL)
     {
         error_exit(ERR_SEM_REDEF, func->line, "function '%s' is already defined", name);
     }
-    /* get count and types of formal params from header of the function */
+
     size_t param_count = func->as.func.params.count;
     Type **param_types = NULL;
 
@@ -57,7 +54,7 @@ static void register_function(AstNode *func)
         }
     }
 
-    /* if return type isn´t in header, it will deduce it in pass 2 */
+    /* missing return type in header => inferred later by pass 2 */
     Type *ret_type = func->as.func.ret_type;
     if (ret_type == NULL)
     {
@@ -71,7 +68,6 @@ static void register_function(AstNode *func)
         error_exit(ERR_INTERNAL, func->line, "out of memory");
     }
 
-    /*symbol data for TS */
     SymData data;
     memset(&data, 0, sizeof(SymData));
     data.is_function = true;
@@ -84,13 +80,17 @@ static void register_function(AstNode *func)
         error_exit(ERR_INTERNAL, func->line, "out of memory");
     }
 
-    /*pointer to TS item is saved in ASt node */
+    /* link AST node to its record in TS */
     func->as.func.sym = scope_find_current(scopes, name);
 }
 
-/*
- * Inserts one built-in function into main block (B0).
- * Stores count and types of params (max 3 if sub string) and return type.
+/**
+ * @brief Inserts one built-in function into main block B0 of TS
+ *
+ * @param name Name of built-in function
+ * @param ret Return type kind
+ * @param param_count Number of parameters (max 3 for subStr)
+ * @param kinds Array of parameter type kinds, NULL if no parameters
  */
 static void register_builtin(const char *name, TypeKind ret, int param_count, const TypeKind *kinds)
 {
@@ -121,13 +121,14 @@ static void register_builtin(const char *name, TypeKind ret, int param_count, co
     }
 }
 
-/*
- * Built-in functions (specification of IFJ).
- * TYPE_UNKNOWN is used for type 'Any' (print and toStr).
+/**
+ * @brief Registers all IFJ26 built-in functions into main block B0
+ *
+ * @note Uses TYPE_UNKNOWN for placeholder type Any (print, toStr)
  */
 static void register_builtins(void)
 {
-    /* Inp/Outp and conversion functions */
+    /* I/O and conversion functions */
     TypeKind p_any[] = {TYPE_UNKNOWN};
     register_builtin("print", TYPE_UNIT, 1, p_any);
     register_builtin("readLine", TYPE_STRING, 0, NULL);
@@ -153,10 +154,12 @@ static void register_builtins(void)
     register_builtin("chr", TYPE_STRING, 1, p_chr);
 }
 
-/*
- * Checks entry function @main rules (ifj specification):
- * - just one @main function in the program (missing = error 3, multiple = error 4)
- * - no parameters (error 5), ret type must be Unit (error 6)
+/**
+ * @brief Checks entry function rules from specification
+ *
+ * @note Must appear once (error 3/4), have no parameters (error 5) and return Unit (error 6)
+ *
+ * @param program Root AST node of the program
  */
 static void check_main(AstNode *program)
 {
@@ -187,7 +190,7 @@ static void check_main(AstNode *program)
         error_exit(ERR_SEM_ARGS, main_func->line, "@main function cannot have parameters");
     }
 
-    /* if ret type is explicitly specified in header => must be Unit */
+    /* explicit return type in header must be Unit => error 6 */
     Type *ret_type = main_func->as.func.ret_type;
     if (ret_type != NULL && ret_type->kind != TYPE_UNIT)
     {
@@ -195,13 +198,16 @@ static void check_main(AstNode *program)
     }
 }
 
-/*------------------------------------------------------------------------------------------------------
- * Pass 1 implementation: registering all function to main block for calling them
- * before their definition (also for recursion)
+/**
+ * @brief Pass 1: registers built-in and user functions into main block B0
+ *
+ * @note Allows calling functions before their definition and mutual recursion
+ *
+ * @param program Root AST node of the program
  */
 void semantic_pass_register_funcs(AstNode *program)
 {
-    /* insert built-in functions into B0 first (so user cant redefine them) */
+    /* insert built-ins into B0 first so user cannot redefine them */
     register_builtins();
     size_t func_count = program->as.program.count;
 
@@ -214,20 +220,24 @@ void semantic_pass_register_funcs(AstNode *program)
     check_main(program);
 }
 
-/*------------------------------------------------------------------------------------------------------
- * Pass 2 functions
- */
+/* --- Pass 2 helpers --- */
 
 /* Order of functions for pass 3 */
 static AstNode **check_order = NULL;
 static size_t check_order_count = 0;
 
-/* Call graph represented as adjacency matrix: calls[i * func_count + j] */
+/* Call graph as adjacency matrix: calls[i * func_count + j] */
 static AstNode *graph_program = NULL;
 static size_t func_count = 0;
 static bool *calls = NULL;
 
-/* Helper function: returns index of user function in program. If not found = -1 (built-in) */
+/**
+ * @brief Finds index of a user function in program AST
+ *
+ * @param name Name of the function
+ *
+ * @return Index of function if found, -1 if not
+ */
 static int find_func_index(const char *name)
 {
     for (size_t i = 0; i < func_count; i++)
@@ -243,6 +253,12 @@ static int find_func_index(const char *name)
 
 static void collect_calls(AstNode *node, size_t caller_idx);
 
+/**
+ * @brief Collects function calls from all AST nodes in a list
+ *
+ * @param list List of AST nodes
+ * @param caller_idx Index of calling function in call graph
+ */
 static void collect_calls_list(NodeList *list, size_t caller_idx)
 {
     for (size_t i = 0; i < list->count; i++)
@@ -252,7 +268,12 @@ static void collect_calls_list(NodeList *list, size_t caller_idx)
     }
 }
 
-/* Goes through AST subtree of function body, and marks called user functions in call graph */
+/**
+ * @brief Traverses AST subtree and marks called user functions in call graph
+ *
+ * @param node Current AST node
+ * @param caller_idx Index of calling function in call graph
+ */
 static void collect_calls(AstNode *node, size_t caller_idx)
 {
     if (!node)
@@ -319,7 +340,7 @@ static void collect_calls(AstNode *node, size_t caller_idx)
         break;
 
     case NODE_VAR: {
-        /* function used as value => add edge to call graph */
+        /* function used as value => add boundary to call graph */
         const char *var_name = node->as.var.name;
         int func_idx = find_func_index(var_name);
         if (func_idx >= 0)
@@ -332,14 +353,30 @@ static void collect_calls(AstNode *node, size_t caller_idx)
     case NODE_LAMBDA:
         collect_calls(node->as.lambda.body, caller_idx);
         break;
+    case NODE_FOR:
+        collect_calls(node->as.for_stmt.iterable, caller_idx);
+        collect_calls(node->as.for_stmt.from, caller_idx);
+        collect_calls(node->as.for_stmt.to, caller_idx);
+        collect_calls(node->as.for_stmt.step, caller_idx);
+        collect_calls_list(&node->as.for_stmt.guards, caller_idx);
+        collect_calls(node->as.for_stmt.body, caller_idx);
+        break;
 
     default:
-        /* literals/identifiers cant call funct */
+        /* literals/identifiers cant call functions */
         break;
     }
 }
 
-/* DFS reachability in call graph: ´target´ is reachable ´from´ = true */
+/**
+ * @brief Checks reachability between two functions in call graph using DFS
+ *
+ * @param from Starting function index
+ * @param target Target function index
+ * @param visited Array of visited flags
+ *
+ * @return True = target is reachable, false = not reachable
+ */
 static bool can_reach(size_t from, size_t target, bool *visited)
 {
     for (size_t j = 0; j < func_count; j++)
@@ -361,7 +398,14 @@ static bool can_reach(size_t from, size_t target, bool *visited)
     return false;
 }
 
-/* Post-order DFS traversal: adds function to check_order after all callees */
+/**
+ * @brief Orders functions for pass 3 using post-order DFS
+ *
+ * @note Adds function to check_order after all functions it calls
+ *
+ * @param idx Current function index
+ * @param visited Array of visited flags
+ */
 static void build_check_order(size_t idx, bool *visited)
 {
     if (visited[idx])
@@ -382,9 +426,12 @@ static void build_check_order(size_t idx, bool *visited)
     check_order_count++;
 }
 
-/* --------------------------------------------------------------------------------------------------------------
- * Pass 2 implementation: builds call graph to check recursion and setup the order.
- * Recursive functions (direct/mutual) must have explicit return type (else => error 6).
+/**
+ * @brief Pass 2: builds call graph, checks recursion and prepares order for pass 3
+ *
+ * @note Direct or mutual recursion without explicit return type causes error 6
+ *
+ * @param program Root AST node of the program
  */
 void semantic_pass_infer_types(AstNode *program)
 {
@@ -406,12 +453,12 @@ void semantic_pass_infer_types(AstNode *program)
         collect_calls(item->as.func.body, i);
     }
 
-    /* check direct/indirect recursion (cycle i to i) */
+    /* check direct/indirect recursion (cycle i -> i) */
     for (size_t i = 0; i < func_count; i++)
     {
         AstNode *item = program->as.program.items[i];
 
-        /* if return type is specified in header, recursion is allowed */
+        /* recursion is allowed if return type is given in header */
         if (item->as.func.ret_type == NULL)
         {
             memset(visited, 0, func_count * sizeof(bool));
@@ -423,7 +470,7 @@ void semantic_pass_infer_types(AstNode *program)
         }
     }
 
-    /* order functions so called functions are analyzed before their callers in pass 3 */
+    /* order functions so callees are checked before callers in pass 3 */
     memset(visited, 0, func_count * sizeof(bool));
     check_order_count = 0;
     for (size_t i = 0; i < func_count; i++)
@@ -436,19 +483,22 @@ void semantic_pass_infer_types(AstNode *program)
     calls = NULL;
 }
 
-/*
- * functions for pass 3. --------------------------------------------------------------------------------
- */
+/* --- Pass 3 helpers --- */
 
-/* Function whose body is being checked right now */
+/* Function whose body is currently being checked */
 static AstNode *current_func = NULL;
 
-/* First symbol id in currently checked lambda (-1 outside lambda) */
+/* First symbol ID in currently checked lambda (-1 outside lambda) */
 static int lambda_first_id = -1;
 
-/*
- * Sem. action for identifier in expression (E -> id => E.type := id.type).
- * Finds the variable or function (LAMBDAS EXT.), links the node to its symbol and returns its type.
+/**
+ * @brief Checks identifier in expression (E -> id => E.type := id.type)
+ *
+ * @note Searches TS-stack from top block down to B0 and blocks outer locals in lambda
+ *
+ * @param node AST node of identifier
+ *
+ * @return Type of the referenced symbol
  */
 static Type *check_var(AstNode *node)
 {
@@ -477,10 +527,14 @@ static Type *check_var(AstNode *node)
 
 static void check_block(AstNode *body);
 
-/*
- * Checks anonymous function '(p1: T1, p2: T2) => body' (IFJ26 spec 5.7).
- * Pushes parameter scope onto TS-stack and takes synthesized type of body
- * as return type; lambda_first_id blocks access to outer local variables.
+/**
+ * @brief Checks anonymous function '(p1: T1, p2: T2) => body'
+ *
+ * @note Pushes parameter scope onto TS-stack and takes synthesized type of body as return type
+ *
+ * @param node AST node of lambda
+ *
+ * @return Function type of the lambda
  */
 static Type *check_lambda(AstNode *node)
 {
@@ -556,13 +610,15 @@ static Type *check_lambda(AstNode *node)
     return fn_type;
 }
 
-/*
- * Declared later in code, but initialization is needed beforehand
- * because of mutual recursion with CHECK unop and binop.
- */
 static Type *check_expr(AstNode *node);
 
-/* checks if type is number (Int or Double) */
+/**
+ * @brief Checks if a type is numeric (Int or Double)
+ *
+ * @param t Pointer to type
+ *
+ * @return True if Int or Double, false if not
+ */
 static bool is_number(const Type *t)
 {
     if (!t)
@@ -572,16 +628,19 @@ static bool is_number(const Type *t)
     return t->kind == TYPE_INT || t->kind == TYPE_DOUBLE;
 }
 
-/*
- * Check type of unary operators (+, -).
- * Operand must be number, result keeps its type.
+/**
+ * @brief Checks unary operator expression (!, +, -)
+ *
+ * @param node AST node of unary operation
+ *
+ * @return Synthesized type of the expression
  */
 static Type *check_unop(AstNode *node)
 {
     Type *op_type = check_expr(node->as.unop.operand);
     TokenType op = node->as.unop.op;
 
-    /* logical negation, requires Boolean operand (BOOLTHEN EXT.) */
+    /* logical negation requires Boolean operand => error 6 */
     if (op == TOKEN_NOT)
     {
         if (op_type->kind != TYPE_BOOL)
@@ -605,13 +664,18 @@ static Type *check_unop(AstNode *node)
     return op_type;
 }
 
-/*
- * Type check of binary operators (inspired by IFJ lect.: E -> E1 op E2).
- * Solves implicit conversion Int -> Double for mixed operands (int -> real).
+/**
+ * @brief Checks binary operator expression (E -> E1 op E2)
+ *
+ * @note Handles implicit Int to Double conversion for mixed numeric operands
+ *
+ * @param node AST node of binary operation
+ *
+ * @return Synthesized type of the expression
  */
 static Type *check_binop(AstNode *node)
 {
-    /* evaluate left (type of E1) and right (type ofE2) subtrees */
+    /* evaluate left (E1.type) and right (E2.type) subtrees */
     Type *t1 = check_expr(node->as.binop.left);
     Type *t2 = check_expr(node->as.binop.right);
     TokenType op = node->as.binop.op;
@@ -624,8 +688,7 @@ static Type *check_binop(AstNode *node)
         {
             return type_basic(TYPE_STRING);
         }
-        /* not two strings = arithmetic plus */
-        /* fall through */
+        /* fall through - to arithmetic plus */
     case TOKEN_MINUS:
     case TOKEN_MUL:
     case TOKEN_DIV:
@@ -641,7 +704,7 @@ static Type *check_binop(AstNode *node)
         }
         else
         {
-            /* implicit conversion */
+            /* implicit conversion int -> double*/
             return type_basic(TYPE_DOUBLE);
         }
 
@@ -663,7 +726,7 @@ static Type *check_binop(AstNode *node)
 
     case TOKEN_EQUAL:
     case TOKEN_NOT_EQUAL:
-        /* both op are number or same type */
+        /* both operands are numbers or the same type */
         if ((is_number(t1) && is_number(t2)) || type_equal(t1, t2))
         {
             return type_basic(TYPE_BOOL);
@@ -673,7 +736,7 @@ static Type *check_binop(AstNode *node)
 
     case TOKEN_AND:
     case TOKEN_OR:
-        /* short-circuit logical op. require Boolean operands => error 6 */
+        /* short-circuit logical operators require Boolean operands => error 6 */
         if (t1->kind != TYPE_BOOL || t2->kind != TYPE_BOOL)
         {
             error_exit(ERR_SEM_TYPE, node->line, "logical operators '&&' and '||' require Boolean operands");
@@ -686,10 +749,14 @@ static Type *check_binop(AstNode *node)
     }
 }
 
-/*
- * Check of calling functions (section 2.3):
- * - evaluates callee expression (function in B0 or variable with function type (LAMBDAS EXT.)
- * - checks count of arguments and its types, left -> right (mismatch = error 5)
+/**
+ * @brief Checks function call expression and argument types
+ *
+ * @note Evaluates arguments left to right against signature stored in TS
+ *
+ * @param node AST node of function call
+ *
+ * @return Return type of called function
  */
 static Type *check_call(AstNode *node)
 {
@@ -699,7 +766,7 @@ static Type *check_call(AstNode *node)
         error_exit(ERR_INTERNAL, node->line, "missing callee in function call");
     }
 
-    /* find callee in TS and get its type (calee undefined = error 3) */
+    /* find callee in TS and get its type (undefined => error 3) */
     Type *fn_type = check_expr(callee);
     if (fn_type->kind != TYPE_FUNC)
     {
@@ -707,14 +774,14 @@ static Type *check_call(AstNode *node)
         error_exit(ERR_SEM_TYPE, node->line, "called expression is not a function");
     }
 
-    /* argument count !=function signature in TS => error 5 */
+    /* argument count != function signature in TS => error 5 */
     size_t arg_count = node->as.call.args.count;
     if (arg_count != (size_t)fn_type->param_count)
     {
         error_exit(ERR_SEM_ARGS, node->line, "wrong number of arguments in function call");
     }
 
-    /* evaluating args and checking compatibility */
+    /* evaluate arguments left to right and check compatibility */
     for (size_t i = 0; i < arg_count; i++)
     {
         AstNode *arg_node = node->as.call.args.items[i];
@@ -734,9 +801,12 @@ static Type *check_call(AstNode *node)
     return fn_type->ret;
 }
 
-/*
- * Value members are accessed trough dot notation expr.id (section 5.4):
- * check target expression type, return result type of built-in member.
+/**
+ * @brief Checks value member access via dot notation (expr.id)
+ *
+ * @param node AST node of member access
+ *
+ * @return Result type of built-in value member
  */
 static Type *check_member(AstNode *node)
 {
@@ -791,7 +861,15 @@ static Type *check_member(AstNode *node)
     return NULL;
 }
 
-/* Checks 'if' expression (IFJ lecture: if <cond> then <expr1> else <expr2>, spec 5.3) */
+/**
+ * @brief Checks 'if' expression (if <cond> then <expr1> else <expr2>)
+ *
+ * @note Both branches must have compatible types (Int and Double yield Double)
+ *
+ * @param node AST node of if expression
+ *
+ * @return Synthesized type of the expression
+ */
 static Type *check_if_expr(AstNode *node)
 {
     AstNode *cond = node->as.if_stmt.cond;
@@ -804,7 +882,7 @@ static Type *check_if_expr(AstNode *node)
         error_exit(ERR_SYNTAX, node->line, "'if' expression must have 'else' branch");
     }
 
-    /* condition must be Boolean, otherwise error 6 */
+    /* condition isnt Boolean => error 6 */
     Type *cond_type = check_expr(cond);
     if (cond_type->kind != TYPE_BOOL)
     {
@@ -835,9 +913,12 @@ static Type *check_if_expr(AstNode *node)
     return NULL;
 }
 
-/*
- * Type checking of expressions (synthetic attribute = E.type in AST).
- * After finding type of an expression it saves it into node.
+/**
+ * @brief Checks expression type and stores synthesized attribute E.type into AST node
+ *
+ * @param node AST node of expression
+ *
+ * @return Synthesized type of expression, NULL if node is NULL
  */
 static Type *check_expr(AstNode *node)
 {
@@ -894,11 +975,12 @@ static Type *check_expr(AstNode *node)
     return expr_type;
 }
 
-/*
- * Var definition (val/var) in current block (section 2.2):
- * - check redefinition in current block (= error 4)
- * - evaluate initializer first (var is not visible inside own init)
- * - derives type if not specified. checks compatibility (= error 6)
+/**
+ * @brief Checks variable definition (val/var) and inserts it into current block in TS
+ *
+ * @note Evaluates initializer before inserting variable and infers type if omitted
+ *
+ * @param node AST node of variable definition
  */
 static void check_var_def(AstNode *node)
 {
@@ -908,7 +990,7 @@ static void check_var_def(AstNode *node)
     AstNode *init_node = node->as.var_def.init;
     Type *init_type = check_expr(init_node);
 
-    /* same definition in one block => error 4 (not in subblock) */
+    /* redefinition in the same block => error 4 */
     if (scope_find_current(scopes, var_name) != NULL)
     {
         error_exit(ERR_SEM_REDEF, node->line, "variable '%s' is already defined in this block", var_name);
@@ -924,7 +1006,7 @@ static void check_var_def(AstNode *node)
                        init_node->as.var.name);
         }
 
-        /* no type => static type infer from initializer */
+        /* no type => static type infererence from initializer */
         if (init_type->kind == TYPE_UNKNOWN)
         {
             error_exit(ERR_SEM_TYPE, node->line, "cannot infer type of variable '%s'", var_name);
@@ -933,9 +1015,7 @@ static void check_var_def(AstNode *node)
     }
     else
     {
-        /* explicit type annotation => check compatibility (including Int -> Double)
-         * not compatible => error 6
-         */
+        /* explicit type annotation => check compatibility (includes Int -> Double). not compatible => error 6 */
         if (!type_assignable(decl_type, init_type))
         {
             error_exit(ERR_SEM_TYPE, node->line, "incompatible type in initialization of '%s'", var_name);
@@ -959,10 +1039,12 @@ static void check_var_def(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-/*
- * Assignment statement (id = expr) (section 2.2):
- * - left side must be already defined as mutable variable 'var' (error 3 / error 7)
- * - right side expression must have type compatible with variable type (error 6)
+/**
+ * @brief Checks assignment statement (id = expr)
+ *
+ * @note Left side must be a defined mutable variable in TS with compatible type
+ *
+ * @param node AST node of assignment
  */
 static void check_assign(AstNode *node)
 {
@@ -989,7 +1071,11 @@ static void check_assign(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-/* Check 'if' statement (if <cond> then <stat1> else <stat2>) */
+/**
+ * @brief Checks 'if' statement (if <cond> then <stat1> else <stat2>)
+ *
+ * @param node AST node of if statement
+ */
 static void check_if(AstNode *node)
 {
     AstNode *cond = node->as.if_stmt.cond;
@@ -1013,7 +1099,11 @@ static void check_if(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-/* Checks 'while' loop ( while <cond> do <stat>) */
+/**
+ * @brief Checks 'while' loop (while <cond> do <stat>)
+ *
+ * @param node AST node of while loop
+ */
 static void check_while(AstNode *node)
 {
     AstNode *cond = node->as.while_stmt.cond;
@@ -1030,10 +1120,14 @@ static void check_while(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-/* Checks 'return' statement, matches value type with function header */
+/**
+ * @brief Checks 'return' statement against return type of current function
+ *
+ * @param node AST node of return statement
+ */
 static void check_return(AstNode *node)
 {
-    /* return is not allowed inside lambda => error 10 */
+    /* return isnt allowed inside lambda => error 10 */
     if (lambda_first_id >= 0)
     {
         error_exit(ERR_SEM_OTHER, node->line, "'return' is not allowed in lambda");
@@ -1042,7 +1136,7 @@ static void check_return(AstNode *node)
     AstNode *val_node = node->as.ret.value;
     Type *ret_type = current_func->as.func.ret_type;
 
-    /* function that has 'return' must have explicit return type in header => error 6 */
+    /* function with 'return' must have explicit return type in header => error 6 */
     if (ret_type == NULL)
     {
         error_exit(ERR_SEM_TYPE, node->line, "function with 'return' must have explicit return type");
@@ -1050,7 +1144,7 @@ static void check_return(AstNode *node)
 
     if (val_node == NULL)
     {
-        /* just 'return' is allowed only in Unit functions */
+        /* bare 'return', is allowed only in Unit functions */
         if (ret_type->kind != TYPE_UNIT)
         {
             error_exit(ERR_SEM_TYPE, node->line, "'return' without value is only allowed in Unit function");
@@ -1060,7 +1154,7 @@ static void check_return(AstNode *node)
     {
         Type *val_type = check_expr(val_node);
 
-        /* Unit function´s returned value is evaluated and deleted (spec 2.3) */
+        /* in Unit function returned value is evaluated and discarded */
         if (ret_type->kind != TYPE_UNIT)
         {
             if (!type_assignable(ret_type, val_type))
@@ -1073,9 +1167,95 @@ static void check_return(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-/*
- * Checks one statement in a block.
- * Include single expressions such as last lines of functions as valid statement.
+/**
+ * @brief Checks 'for' loop (for <id> <- <from> to/until <to> [by <step>] [if <guard>] do <stat>)
+ *
+ * @note Range bounds are checked in outer block, iterator is pushed onto TS-stack as immutable Int
+ *
+ * @param node AST node of for loop
+ */
+static void check_for(AstNode *node)
+{
+    AstNode *from = node->as.for_stmt.from;
+    AstNode *to = node->as.for_stmt.to;
+    AstNode *step = node->as.for_stmt.step;
+    AstNode *body = node->as.for_stmt.body;
+    const char *iter_name = node->as.for_stmt.iter_name;
+
+    /* only Int range is supported => error 6 */
+    if (node->as.for_stmt.iterable != NULL)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "source of 'for' loop must be Int range");
+    }
+
+    /* range bounds and step must be Int => error 6 */
+    Type *from_type = check_expr(from);
+    if (from_type->kind != TYPE_INT)
+    {
+        error_exit(ERR_SEM_TYPE, from->line, "start of 'for' range must be Int");
+    }
+
+    Type *to_type = check_expr(to);
+    if (to_type->kind != TYPE_INT)
+    {
+        error_exit(ERR_SEM_TYPE, to->line, "end of 'for' range must be Int");
+    }
+
+    if (step != NULL)
+    {
+        Type *step_type = check_expr(step);
+        if (step_type->kind != TYPE_INT)
+        {
+            error_exit(ERR_SEM_TYPE, step->line, "step of 'for' range must be Int");
+        }
+
+        /* zero step literal => error 10 */
+        if (step->kind == NODE_INT_LIT && step->as.i == 0)
+        {
+            error_exit(ERR_SEM_OTHER, step->line, "step of 'for' range cannot be zero");
+        }
+    }
+
+    if (!scope_push(scopes))
+    {
+        error_exit(ERR_INTERNAL, node->line, "out of memory");
+    }
+
+    SymData data;
+    memset(&data, 0, sizeof(SymData));
+    data.is_function = false;
+    data.type = type_basic(TYPE_INT);
+    data.defined = true;
+    data.is_mutable = false;
+
+    if (!scope_insert(scopes, iter_name, &data))
+    {
+        error_exit(ERR_INTERNAL, node->line, "out of memory");
+    }
+    node->as.for_stmt.sym = scope_find_current(scopes, iter_name);
+
+    /* guards must be Boolean => error 6 */
+    size_t guard_count = node->as.for_stmt.guards.count;
+    for (size_t i = 0; i < guard_count; i++)
+    {
+        AstNode *guard = node->as.for_stmt.guards.items[i];
+        Type *guard_type = check_expr(guard);
+        if (guard_type->kind != TYPE_BOOL)
+        {
+            error_exit(ERR_SEM_TYPE, guard->line, "guard in 'for' loop must be Boolean");
+        }
+    }
+
+    check_block(body);
+
+    scope_pop(scopes);
+    node->type = type_basic(TYPE_UNIT);
+}
+
+/**
+ * @brief Checks one statement or standalone expression in a block
+ *
+ * @param node AST node of statement
  */
 static void check_stmt(AstNode *node)
 {
@@ -1105,6 +1285,9 @@ static void check_stmt(AstNode *node)
     case NODE_WHILE:
         check_while(node);
         break;
+    case NODE_FOR:
+        check_for(node);
+        break;
     case NODE_RETURN:
         check_return(node);
         break;
@@ -1114,8 +1297,10 @@ static void check_stmt(AstNode *node)
     }
 }
 
-/*
- * Helper function for going through statements of a body (NODE_BLOCK / single expression).
+/**
+ * @brief Checks statements in a block or single-expression body
+ *
+ * @param body AST node of block or expression
  */
 static void check_body_stmts(AstNode *body)
 {
@@ -1133,7 +1318,7 @@ static void check_body_stmts(AstNode *body)
             check_stmt(stmt);
         }
 
-        /* block result = type of its last statement */
+        /* block result type = type of its last statement */
         if (stmt_count > 0)
         {
             AstNode *last_stmt = body->as.block.items[stmt_count - 1];
@@ -1146,14 +1331,15 @@ static void check_body_stmts(AstNode *body)
     }
     else
     {
-        /* one line function/branch body = one statement */
+        /* one-line function/branch body = one statement */
         check_stmt(body);
     }
 }
 
-/*
- * Enter new nested block (B2,... when  if / while), check its statements
- * and leaves the block (Pop).
+/**
+ * @brief Enters nested block on TS-stack, checks its statements and pops it
+ *
+ * @param body AST node of block body
  */
 static void check_block(AstNode *body)
 {
@@ -1167,12 +1353,18 @@ static void check_block(AstNode *body)
     scope_pop(scopes);
 }
 
-/* Helper function: all execution paths in body end with 'return' = return true*/
+/**
+ * @brief Checks if all execution paths in body end with 'return'
+ *
+ * @param body AST node of body or branch
+ *
+ * @return True if all paths return, false if not
+ */
 static bool ends_with_return(AstNode *body)
 {
     if (!body)
     {
-        /* missing 'else' branch in BOOLTHEN = does not return (acts like blank)*/
+        /* missing 'else' branch acts as () => does not return */
         return false;
     }
 
@@ -1192,7 +1384,7 @@ static bool ends_with_return(AstNode *body)
         return true;
     }
 
-    /* block ends with 'if' = both branches must end with 'return' (recursively) */
+    /* block ends with 'if' => both branches must end with 'return' (recursively) */
     if (last_stmt->kind == NODE_IF)
     {
         AstNode *then_b = last_stmt->as.if_stmt.then_b;
@@ -1203,21 +1395,22 @@ static bool ends_with_return(AstNode *body)
     return false;
 }
 
-/*
- * Checks if the synth. result type of function body (body->type)
- * is compatible with explicit return type in function header.
+/**
+ * @brief Checks if synthesized result type of body matches explicit header return type
+ *
+ * @param func AST node of function definition
  */
 static void check_body_result(AstNode *func)
 {
     Type *ret_type = func->as.func.ret_type;
 
-    /* functions without explicit return type, covered by pass 2 */
+    /* functions without explicit return type are handled by infer_return_type */
     if (ret_type == NULL)
     {
         return;
     }
 
-    /* explicit Unit function = result value is thrown away (spec 2.1) */
+    /* explicit Unit function discards result value */
     if (ret_type->kind == TYPE_UNIT)
     {
         return;
@@ -1225,7 +1418,7 @@ static void check_body_result(AstNode *func)
 
     AstNode *body = func->as.func.body;
 
-    /* all paths end with 'return' = types were already checked in check_return */
+    /* all paths end with 'return' => types were already checked in check_return */
     if (ends_with_return(body))
     {
         return;
@@ -1241,7 +1434,7 @@ static void check_body_result(AstNode *func)
         }
     }
 
-    /* non-Unit function can end with 'if', when all branches return => error 6 */
+    /* non-Unit function can end with 'if' statement only when all branches return => error 6 */
     if (last_stmt->kind == NODE_IF)
     {
         error_exit(ERR_SEM_TYPE, last_stmt->line, "function can end with 'if' only when all branches return");
@@ -1254,12 +1447,18 @@ static void check_body_result(AstNode *func)
     }
 }
 
-/* Helper function: returns true if branch (and nested 'if' at its end) has Unit result */
+/**
+ * @brief Checks if branch and any trailing nested 'if' branches have Unit type
+ *
+ * @param branch AST node of branch
+ *
+ * @return True if branch result is Unit, false if not
+ */
 static bool is_branch_unit(AstNode *branch)
 {
     if (!branch)
     {
-        /* missing 'else' in BOOLTHEN acts as blank => type is Unit */
+        /* missing 'else' acts as () => type is Unit */
         return true;
     }
 
@@ -1284,9 +1483,10 @@ static bool is_branch_unit(AstNode *branch)
     return branch->type->kind == TYPE_UNIT;
 }
 
-/*
- * Deduces return type of function without explicit type in header from body->type
- * and updates its record in TS (B0).
+/**
+ * @brief Infers return type of function without explicit type and updates TS in B0
+ *
+ * @param func AST node of function definition
  */
 static void infer_return_type(AstNode *func)
 {
@@ -1303,7 +1503,7 @@ static void infer_return_type(AstNode *func)
         }
     }
 
-    /* function without return type ends with 'if' only if all branches are Unit (rule 3) */
+    /* function without return type can end with 'if' only if all branches are Unit. 3. rule*/
     if (last_stmt->kind == NODE_IF)
     {
         if (!is_branch_unit(body))
@@ -1319,21 +1519,23 @@ static void infer_return_type(AstNode *func)
         error_exit(ERR_SEM_TYPE, func->line, "cannot infer return type of function '%s'", func->as.func.name);
     }
 
-    /* save deduced return type to AST node (codegen), to TS record in B0 */
+    /* store inferred return type in AST node and TS record in B0 */
     func->as.func.ret_type = res_type;
     func->as.func.sym->type->ret = res_type;
 
-    /* entry function @main must return Unit => error 6 */
+    /* entry function must return Unit => error 6 */
     if (func->as.func.is_main && res_type->kind != TYPE_UNIT)
     {
         error_exit(ERR_SEM_TYPE, func->line, "@main function must return Unit");
     }
 }
 
-/*
- * Checks function definition (via B1 on TS stack):
- * - inserts formal params as immutable local variables (bcs of IFJ26 spec 2.3)
- * - checks function body in its own nested block B2 (for shadowing params)
+/**
+ * @brief Checks function parameters in block B1 and body in nested block B2
+ *
+ * @note Formal parameters are inserted into B1 as immutable local variables
+ *
+ * @param func AST node of function definition
  */
 static void check_function(AstNode *func)
 {
@@ -1351,13 +1553,13 @@ static void check_function(AstNode *func)
         AstNode *param_node = func->as.func.params.items[i];
         const char *param_name = param_node->as.param.name;
 
-        /* two parameters with the same name => error 4 */
+        /* duplicate parameter name => error 4 */
         if (scope_find_current(scopes, param_name) != NULL)
         {
             error_exit(ERR_SEM_REDEF, param_node->line, "parameter '%s' is already defined", param_name);
         }
 
-        /* symbol data for TS (params act as values => is_mutable = false) */
+        /* parameters act as immutable values (is_mutable = false) */
         SymData data;
         memset(&data, 0, sizeof(SymData));
         data.is_function = false;
@@ -1373,10 +1575,10 @@ static void check_function(AstNode *func)
         param_node->as.param.sym = scope_find_current(scopes, param_name);
     }
 
-    /* check function body in nested block B2 (shadowing params) */
+    /* check function body in nested block B2 (allows shadowing params) */
     check_block(func->as.func.body);
 
-    /* without explicit return type => deduce it now, else check against header */
+    /* infer missing return type or check body result against header */
     if (func->as.func.ret_type == NULL)
     {
         infer_return_type(func);
@@ -1386,14 +1588,15 @@ static void check_function(AstNode *func)
         check_body_result(func);
     }
 
-    /* leaves block B1*/
+    /* leave block B1*/
     scope_pop(scopes);
     current_func = NULL;
 }
 
-/*------------------------------------------------------------------------------------------------------------------
- * Pass 3 implementation: check bodies of functions (var declaration, types with Int->Double conversion)
- * Set type and symbol to AST. For functions without type = deduce type from funct body
+/**
+ * @brief Pass 3: checks function bodies in the order prepared by pass 2
+ *
+ * @param program Root AST node of the program
  */
 void semantic_pass_check_bodies(AstNode *program)
 {
@@ -1406,6 +1609,13 @@ void semantic_pass_check_bodies(AstNode *program)
     }
 }
 
+/**
+ * @brief Runs all passes of semantic analysis on program AST
+ *
+ * @note Initializes TS-stack and opens main block B0 for global functions
+ *
+ * @param program Root AST node of the program
+ */
 void semantic_analyze(AstNode *program)
 {
     if (!program)
@@ -1419,7 +1629,7 @@ void semantic_analyze(AstNode *program)
         error_exit(ERR_INTERNAL, 0, "out of memory");
     }
 
-    /* open main block (B0) for global functions */
+    /* open main block B0 for global functions */
     if (!scope_push(scopes))
     {
         error_exit(ERR_INTERNAL, 0, "out of memory");
@@ -1430,6 +1640,9 @@ void semantic_analyze(AstNode *program)
     semantic_pass_check_bodies(program);
 }
 
+/**
+ * @brief Frees TS-stack and helper arrays used by semantic analysis
+ */
 void semantic_free(void)
 {
     if (scopes != NULL)
