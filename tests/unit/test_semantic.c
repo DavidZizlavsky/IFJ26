@@ -3,6 +3,7 @@
  *
  * @file test_semantic.c
  * @brief Unit tests for semantic analysis (types and symbols written into AST)
+ * @author Josef Jindra
  *
  * AI: Claude (Anthropic), prompt: "Napiš mi unit testy pro dosavadní sémantiku
  * do test_semantic.c ve stejném stylu jako máme test_symtable.c (přikládám
@@ -15,6 +16,7 @@
  * shadowing parametru funkce lokální proměnnou a registraci jednořádkové funkce.
  * Chybové stavy netestuj (error_exit ukončuje program) a nezapomeň na konci
  * uvolnit paměť (semantic_free, ast_free, types_free_all) kvůli Valgrindu."
+ * další testy např. pro bool, lambdu, valmem atd. jsou generovány promptem po vzoru výše.
  */
 
 #include "ast.h"
@@ -167,6 +169,14 @@ static AstNode *if_stmt(AstNode *cond, AstNode *then_b, AstNode *else_b)
     n->as.if_stmt.cond = cond;
     n->as.if_stmt.then_b = then_b;
     n->as.if_stmt.else_b = else_b;
+    return n;
+}
+
+/* if used as expression (CONTROL) */
+static AstNode *if_expr(AstNode *cond, AstNode *then_b, AstNode *else_b)
+{
+    AstNode *n = if_stmt(cond, then_b, else_b);
+    n->as.if_stmt.is_expr = true;
     return n;
 }
 
@@ -973,6 +983,64 @@ static void test_lambdas(void)
     ast_free(prog);
 }
 
+/*
+ * CONTROL - if expression:
+ * val ok = true
+ * val a = if ok then 1 else 2.5                          (Int and Double => Double)
+ * val s = if ok then "x" else if !ok then "y" else "z"   (else if chain)
+ * val b = if ok then                                     (block branch)
+ *   val t = 1
+ *   t
+ * else
+ *   3
+ */
+static void test_if_expression(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *ok = var_def("ok", false, NULL, lit_bool(true));
+
+    AstNode *a_then = lit_int();
+    AstNode *a_if = if_expr(var("ok"), a_then, lit_double());
+    AstNode *a = var_def("a", false, NULL, a_if);
+
+    AstNode *inner_if = if_expr(unop(TOKEN_NOT, var("ok")), lit_string(), lit_string());
+    AstNode *s_if = if_expr(var("ok"), lit_string(), inner_if);
+    AstNode *s = var_def("s", false, NULL, s_if);
+
+    AstNode *then_b = block();
+    AstNode *t = var_def("t", false, NULL, lit_int());
+    AstNode *use_t = var("t");
+    add(then_b, t);
+    add(then_b, use_t);
+    AstNode *b_if = if_expr(var("ok"), then_b, lit_int());
+    AstNode *b = var_def("b", false, NULL, b_if);
+
+    add(body, ok);
+    add(body, a);
+    add(body, s);
+    add(body, b);
+
+    semantic_analyze(prog);
+
+    CHECK(a_then->type->kind == TYPE_INT);
+    CHECK(a_if->type->kind == TYPE_DOUBLE);
+    CHECK(a->as.var_def.sym->type->kind == TYPE_DOUBLE);
+
+    CHECK(inner_if->type->kind == TYPE_STRING);
+    CHECK(s_if->type->kind == TYPE_STRING);
+    CHECK(s->as.var_def.sym->type->kind == TYPE_STRING);
+
+    CHECK(then_b->type->kind == TYPE_INT);
+    CHECK(use_t->as.var.sym == t->as.var_def.sym);
+    CHECK(b_if->type->kind == TYPE_INT);
+    CHECK(b->as.var_def.sym->type->kind == TYPE_INT);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -989,6 +1057,7 @@ int main(void)
     test_boolthen();
     test_valmem();
     test_lambdas();
+    test_if_expression();
     types_free_all();
     return TEST_RESULT();
 }
