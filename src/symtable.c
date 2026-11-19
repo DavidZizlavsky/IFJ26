@@ -261,6 +261,11 @@ void symtable_free(SymTable *table)
     free(table);
 }
 
+int symtable_peek_next_id(void)
+{
+    return symtable_next_id;
+}
+
 /*
  * InitStack - creates empty stack of symbol tables (TS-zasobnik).
  * No block (B0, B1...) is opened at the start => top is NULL.

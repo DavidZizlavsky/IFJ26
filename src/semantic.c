@@ -318,6 +318,21 @@ static void collect_calls(AstNode *node, size_t caller_idx)
         collect_calls_list(&node->as.member.args, caller_idx);
         break;
 
+    case NODE_VAR: {
+        /* function used as value => add edge to call graph */
+        const char *var_name = node->as.var.name;
+        int func_idx = find_func_index(var_name);
+        if (func_idx >= 0)
+        {
+            calls[caller_idx * func_count + (size_t)func_idx] = true;
+        }
+        break;
+    }
+
+    case NODE_LAMBDA:
+        collect_calls(node->as.lambda.body, caller_idx);
+        break;
+
     default:
         /* literals/identifiers cant call funct */
         break;
@@ -428,6 +443,9 @@ void semantic_pass_infer_types(AstNode *program)
 /* Function whose body is being checked right now */
 static AstNode *current_func = NULL;
 
+/* First symbol id in currently checked lambda (-1 outside lambda) */
+static int lambda_first_id = -1;
+
 /*
  * Sem. action for identifier in expression (E -> id => E.type := id.type).
  * Finds the variable or function (LAMBDAS EXT.), links the node to its symbol and returns its type.
@@ -444,8 +462,98 @@ static Type *check_var(AstNode *node)
         error_exit(ERR_SEM_UNDEF, node->line, "'%s' is not defined", var_name);
     }
 
+    /* lambda cannot access outer local variables (no closures) */
+    if (lambda_first_id >= 0)
+    {
+        if (!sym->is_function && sym->id < lambda_first_id)
+        {
+            error_exit(ERR_SEM_UNDEF, node->line, "cannot use outer local variable '%s' in lambda", var_name);
+        }
+    }
+
     node->as.var.sym = sym;
     return sym->type;
+}
+
+static void check_block(AstNode *body);
+
+/*
+ * Checks anonymous function '(p1: T1, p2: T2) => body' (IFJ26 spec 5.7).
+ * Pushes parameter scope onto TS-stack and takes synthesized type of body
+ * as return type; lambda_first_id blocks access to outer local variables.
+ */
+static Type *check_lambda(AstNode *node)
+{
+    AstNode *body = node->as.lambda.body;
+    size_t param_count = node->as.lambda.params.count;
+
+    /* save outer boundary in case of nested lambdas */
+    int saved_first_id = lambda_first_id;
+    lambda_first_id = symtable_peek_next_id();
+
+    if (!scope_push(scopes))
+    {
+        error_exit(ERR_INTERNAL, node->line, "out of memory");
+    }
+
+    Type **param_types = NULL;
+    if (param_count > 0)
+    {
+        param_types = malloc(param_count * sizeof(Type *));
+        if (!param_types)
+        {
+            error_exit(ERR_INTERNAL, node->line, "out of memory");
+        }
+    }
+
+    for (size_t i = 0; i < param_count; i++)
+    {
+        AstNode *param_node = node->as.lambda.params.items[i];
+        const char *param_name = param_node->as.param.name;
+        Type *param_type = param_node->as.param.type;
+
+        /* duplicate parameter name => error 4 */
+        if (scope_find_current(scopes, param_name) != NULL)
+        {
+            error_exit(ERR_SEM_REDEF, param_node->line, "parameter '%s' is already defined", param_name);
+        }
+
+        SymData data;
+        memset(&data, 0, sizeof(SymData));
+        data.is_function = false;
+        data.type = param_type;
+        data.defined = true;
+        data.is_mutable = false;
+
+        if (!scope_insert(scopes, param_name, &data))
+        {
+            error_exit(ERR_INTERNAL, param_node->line, "out of memory");
+        }
+
+        param_node->as.param.sym = scope_find_current(scopes, param_name);
+        param_types[i] = param_type;
+    }
+
+    check_block(body);
+    Type *ret_type = body->type;
+
+    scope_pop(scopes);
+    lambda_first_id = saved_first_id;
+
+    if (ret_type->kind == TYPE_UNKNOWN)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "cannot infer return type of lambda");
+    }
+    node->as.lambda.ret_type = ret_type;
+
+    Type *fn_type = type_func(param_types, (int)param_count, ret_type);
+    free(param_types);
+    if (!fn_type)
+    {
+        error_exit(ERR_INTERNAL, node->line, "out of memory");
+    }
+
+    return fn_type;
 }
 
 /*
@@ -728,6 +836,9 @@ static Type *check_expr(AstNode *node)
     case NODE_MEMBER:
         expr_type = check_member(node);
         break;
+    case NODE_LAMBDA:
+        expr_type = check_lambda(node);
+        break;
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown expression node");
     }
@@ -747,8 +858,8 @@ static void check_var_def(AstNode *node)
     const char *var_name = node->as.var_def.name;
     Type *decl_type = node->as.var_def.declared;
 
-    /* evaluation (before inserting var into current scope) */
-    Type *init_type = check_expr(node->as.var_def.init);
+    AstNode *init_node = node->as.var_def.init;
+    Type *init_type = check_expr(init_node);
 
     /* same definition in one block => error 4 (not in subblock) */
     if (scope_find_current(scopes, var_name) != NULL)
@@ -759,6 +870,13 @@ static void check_var_def(AstNode *node)
     Type *var_type = NULL;
     if (decl_type == NULL)
     {
+        /* named function cannot be assigned without explicit type => error 6 */
+        if (init_node->kind == NODE_VAR && init_node->as.var.sym->is_function)
+        {
+            error_exit(ERR_SEM_TYPE, node->line, "variable initialized with function '%s' must have explicit type",
+                       init_node->as.var.name);
+        }
+
         /* no type => static type infer from initializer */
         if (init_type->kind == TYPE_UNKNOWN)
         {
@@ -824,8 +942,6 @@ static void check_assign(AstNode *node)
     node->type = type_basic(TYPE_UNIT);
 }
 
-static void check_block(AstNode *body);
-
 /* Check 'if' statement (if <cond> then <stat1> else <stat2>) */
 static void check_if(AstNode *node)
 {
@@ -870,6 +986,12 @@ static void check_while(AstNode *node)
 /* Checks 'return' statement, matches value type with function header */
 static void check_return(AstNode *node)
 {
+    /* return is not allowed inside lambda => error 10 */
+    if (lambda_first_id >= 0)
+    {
+        error_exit(ERR_SEM_OTHER, node->line, "'return' is not allowed in lambda");
+    }
+
     AstNode *val_node = node->as.ret.value;
     Type *ret_type = current_func->as.func.ret_type;
 

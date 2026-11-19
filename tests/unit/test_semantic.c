@@ -185,6 +185,25 @@ static AstNode *ret(AstNode *value)
     return n;
 }
 
+static AstNode *lambda_int(const char *param_name, AstNode *body)
+{
+    AstNode *n = ast_new(NODE_LAMBDA, 1);
+    nodelist_init(&n->as.lambda.params);
+    AstNode *p = ast_new(NODE_PARAM, 1);
+    p->as.param.name = str_dup(param_name);
+    p->as.param.type = type_basic(TYPE_INT);
+    nodelist_push(&n->as.lambda.params, p);
+    n->as.lambda.body = body;
+    return n;
+}
+
+/* function type (Int) => ret */
+static Type *t_int_to(TypeKind ret)
+{
+    Type *params[1] = {type_basic(TYPE_INT)};
+    return type_func(params, 1, type_basic(ret));
+}
+
 /* ---------- tests ---------- */
 
 /* val a = 1; var b: Double = a; b = 2.5; val c = a + b; val s = "" + ""; val d = -a; a < b */
@@ -882,6 +901,78 @@ static void test_valmem(void)
     ast_free(prog);
 }
 
+/*
+ * LAMBDAS:
+ * def apply(f: (Int) => Int, v: Int): Int = f(v)   (function as parameter)
+ * @main def run(): Unit =
+ *   val positive = (v: Int) => v > 0               (type inferred: (Int) => Boolean)
+ *   val g: (Int) => Int = inc                      (named function to typed variable)
+ *   val r = apply(g, 1)
+ *   val b = positive(r)
+ * def inc(x: Int) = x + 1                          (defined later, type inferred)
+ */
+static void test_lambdas(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *f_call = call("f");
+    add_arg(f_call, var("v"));
+    AstNode *apply = func("apply", type_basic(TYPE_INT), false, f_call);
+    add_param(apply, "f", t_int_to(TYPE_INT));
+    add_param(apply, "v", type_basic(TYPE_INT));
+    add(prog, apply);
+
+    AstNode *lam_body = binop(TOKEN_GREATER_THAN, var("v"), lit_int());
+    AstNode *lam = lambda_int("v", lam_body);
+    AstNode *positive = var_def("positive", false, NULL, lam);
+
+    AstNode *inc_ref = var("inc");
+    AstNode *g = var_def("g", false, t_int_to(TYPE_INT), inc_ref);
+
+    AstNode *apply_call = call("apply");
+    add_arg(apply_call, var("g"));
+    add_arg(apply_call, lit_int());
+    AstNode *r = var_def("r", false, NULL, apply_call);
+
+    AstNode *pos_call = call("positive");
+    add_arg(pos_call, var("r"));
+    AstNode *b = var_def("b", false, NULL, pos_call);
+
+    add(body, positive);
+    add(body, g);
+    add(body, r);
+    add(body, b);
+
+    AstNode *inc = func("inc", NULL, false, binop(TOKEN_PLUS, var("x"), lit_int()));
+    add_param(inc, "x", type_basic(TYPE_INT));
+    add(prog, inc);
+
+    semantic_analyze(prog);
+
+    /* lambda: parameter symbol, body type, type of the whole lambda */
+    AstNode *lam_param = lam->as.lambda.params.items[0];
+    CHECK(lam_param->as.param.sym != NULL);
+    CHECK(lam_body->as.binop.left->as.var.sym == lam_param->as.param.sym);
+    CHECK(lam->as.lambda.ret_type->kind == TYPE_BOOL);
+    CHECK(lam->type->kind == TYPE_FUNC);
+    CHECK(lam->type->param_count == 1);
+    CHECK(positive->as.var_def.sym->type->ret->kind == TYPE_BOOL);
+
+    /* named function stored to a typed variable, its type inferred before */
+    CHECK(inc->as.func.ret_type->kind == TYPE_INT);
+    CHECK(inc_ref->as.var.sym == inc->as.func.sym);
+
+    /* calls of function values */
+    CHECK(f_call->type->kind == TYPE_INT);
+    CHECK(apply_call->type->kind == TYPE_INT);
+    CHECK(pos_call->type->kind == TYPE_BOOL);
+    CHECK(b->as.var_def.sym->type->kind == TYPE_BOOL);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -897,6 +988,7 @@ int main(void)
     test_return_type_inference();
     test_boolthen();
     test_valmem();
+    test_lambdas();
     types_free_all();
     return TEST_RESULT();
 }
