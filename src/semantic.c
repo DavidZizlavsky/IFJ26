@@ -791,6 +791,50 @@ static Type *check_member(AstNode *node)
     return NULL;
 }
 
+/* Checks 'if' expression (IFJ lecture: if <cond> then <expr1> else <expr2>, spec 5.3) */
+static Type *check_if_expr(AstNode *node)
+{
+    AstNode *cond = node->as.if_stmt.cond;
+    AstNode *then_b = node->as.if_stmt.then_b;
+    AstNode *else_b = node->as.if_stmt.else_b;
+
+    /* 'else' branch is mandatory in 'if' expression => error 2 */
+    if (else_b == NULL)
+    {
+        error_exit(ERR_SYNTAX, node->line, "'if' expression must have 'else' branch");
+    }
+
+    /* condition must be Boolean, otherwise error 6 */
+    Type *cond_type = check_expr(cond);
+    if (cond_type->kind != TYPE_BOOL)
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "condition in 'if' must be Boolean");
+    }
+
+    check_block(then_b);
+    check_block(else_b);
+
+    /* synthesized type E.type from branches */
+    Type *then_type = then_b->type;
+    Type *else_type = else_b->type;
+
+    if (type_equal(then_type, else_type))
+    {
+        return then_type;
+    }
+    else if (is_number(then_type) && is_number(else_type))
+    {
+        /* Int and Double => implicit conversion to Double */
+        return type_basic(TYPE_DOUBLE);
+    }
+    else
+    {
+        error_exit(ERR_SEM_TYPE, node->line, "branches of 'if' expression have incompatible types");
+    }
+
+    return NULL;
+}
+
 /*
  * Type checking of expressions (synthetic attribute = E.type in AST).
  * After finding type of an expression it saves it into node.
@@ -838,6 +882,9 @@ static Type *check_expr(AstNode *node)
         break;
     case NODE_LAMBDA:
         expr_type = check_lambda(node);
+        break;
+    case NODE_IF:
+        expr_type = check_if_expr(node);
         break;
     default:
         error_exit(ERR_INTERNAL, node->line, "unknown expression node");
@@ -1046,7 +1093,14 @@ static void check_stmt(AstNode *node)
         check_assign(node);
         break;
     case NODE_IF:
-        check_if(node);
+        if (node->as.if_stmt.is_expr)
+        {
+            check_expr(node);
+        }
+        else
+        {
+            check_if(node);
+        }
         break;
     case NODE_WHILE:
         check_while(node);
