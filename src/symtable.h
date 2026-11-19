@@ -49,6 +49,9 @@ SymData *symtable_find(SymTable *table, const char *name);
  */
 void symtable_free(SymTable *table);
 
+/* Returns id that will be assigned to the next inserted symbol */
+int symtable_peek_next_id(void);
+
 /*
  * Stack structure of symbol tables for nested blocks (B0, B1, B2...).
  * Works as ADT TStack (inspired by IAL 3.), one sym table for each block.
