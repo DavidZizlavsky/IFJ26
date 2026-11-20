@@ -1,0 +1,20 @@
+@main
+def main() : Unit =
+    val x : Int = -4
+    val abs_val = if x < 0 then
+        0 - x
+    else
+        x
+
+    if abs_val > 2 then
+        var i : Int = 0
+        while i < abs_val do
+            i = i + 1
+
+    for k <- 0 to 6 by 2 if k > 0 do
+        val current = k
+
+    for m <- 0 until 3 do
+        val step_item = m
+
+    return

@@ -15,5 +15,6 @@
 
 AstNode *parse_program(void);
 Type *parse_type_external(Token *after);
+void types_free_all(void);
 
 #endif // PARSER_H
