@@ -2,7 +2,7 @@
  * Project: IFJ26
  *
  * @file ast.h
- * @brief Abstract Syntax Tree
+ * @brief Abstract syntax tree (AST) definitions for parsed constructs.
  *
  * @author Daniel Forman
  */
@@ -18,6 +18,7 @@
 
 struct SymData;
 
+/** @brief Kinds of nodes in the abstract syntax tree (literals, expressions, statements, declarations). */
 typedef enum
 {
     NODE_INT_LIT,
@@ -49,6 +50,7 @@ typedef enum
 
 typedef struct AstNode AstNode;
 
+/** @brief Growable list of child AST node pointers (for blocks, arguments, parameters, guards, etc.). */
 typedef struct
 {
     AstNode **items;
@@ -56,6 +58,7 @@ typedef struct
     size_t cap;
 } NodeList;
 
+/** @brief Single node in the abstract syntax tree with node-specific payload in `as`. */
 struct AstNode
 {
     NodeKind kind;
@@ -181,16 +184,51 @@ struct AstNode
     } as;
 };
 
+/**
+ * @brief Allocates a new AST node of the given kind at the specified source line.
+ *
+ * @param kind Node kind to create.
+ * @param line Source line number.
+ * @return Newly allocated AST node pointer.
+ */
 AstNode *ast_new(NodeKind kind, int line);
 
+/**
+ * @brief Prepares an empty node list before pushing elements.
+ *
+ * @param l Node list to initialize.
+ */
 void nodelist_init(NodeList *l);
 
+/**
+ * @brief Appends a child node to the list, growing capacity when needed.
+ *
+ * @param l Target node list.
+ * @param n AST node to append.
+ * @return true on success, false if allocation fails.
+ */
 bool nodelist_push(NodeList *l, AstNode *n);
 
+/**
+ * @brief Frees the backing array of a node list (without freeing its nodes).
+ *
+ * @param l Node list to clean up.
+ */
 void nodelist_free(NodeList *l);
 
+/**
+ * @brief Recursively frees an AST subtree and its owned strings or child lists.
+ *
+ * @param n Root node of the subtree to free.
+ */
 void ast_free(AstNode *n);
 
+/**
+ * @brief Prints a readable representation of an AST subtree to a file stream.
+ *
+ * @param n AST node to print.
+ * @param out Output stream (e.g. stdout or stderr).
+ */
 void ast_print(const AstNode *n, FILE *out);
 
 #endif
