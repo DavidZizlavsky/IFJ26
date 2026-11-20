@@ -1,0 +1,13 @@
+def add(a : Int, b : Int) : Int =
+    return a + b
+
+def apply_op(op : (Int, Int) => Int, x : Int, y : Int) : Int =
+    return op(x, y)
+
+@main
+def main() : Int =
+    val base : Int = 10
+    var acc = base
+    acc = add(acc, 5)
+    val res = apply_op(add, acc, 2)
+    return res
