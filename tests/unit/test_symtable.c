@@ -4,7 +4,14 @@
  * @file test_symtable.c
  * @brief Unit tests for symbol table
  *
- * AI: Claude (Anthropic), prompt: "Jak si udělat testovací rozhraní pro symtable"
+ * @author Josef Jindra (xjindrj00)
+ *
+ * AI: Claude (Anthropic) - unit testy vznikaly postupne, konkretni prompty jsou
+ * uvedeny primo nad jednotlivymi testy. Zakladni zadani pro kostru souboru:
+ * "Udelej mi kostru pro unit testy tabulky symbolu do test_symtable.c podle
+ * nasi hlavicky symtable.h a makra CHECK z test.h. Kazdy test dej do vlastni
+ * static void funkce a vsechny zavolej z main s navratem TEST_RESULT().
+ * Na konci kazdeho testu uvolni pamet pres symtable_free / scope_free kvuli Valgrindu."
  */
 
 #include "symtable.h"
@@ -12,6 +19,10 @@
 #include <stdio.h>
 #include <string.h>
 
+/*
+ * AI prompt: "Pridej zakladni test na prazdnou tabulku: symtable_init vrati
+ * ne-NULL a hledani neexistujiciho klice "x" vrati NULL."
+ */
 static void test_empty(void)
 {
     SymTable *t = symtable_init();
@@ -20,6 +31,12 @@ static void test_empty(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Napis test na vkladani a vyhledavani: vloz promennou "x" (Int)
+ * a funkci "foo" (String, is_function = true). Over pres CHECK ze symtable_find
+ * vrati spravna data (jmeno, is_function, typ), ze maji ruzna id a ze chybejici
+ * klice "y" a "fo" vrati NULL."
+ */
 static void test_insert_find(void)
 {
     SymTable *t = symtable_init();
@@ -49,6 +66,11 @@ static void test_insert_find(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Pridej test na duplicitni klic: vloz "x" typu Int, zkus ho
+ * vlozit podruhe jako Double a over ze druhy insert vrati false a v tabulce
+ * zustane puvodni Int."
+ */
 static void test_duplicate(void)
 {
     SymTable *t = symtable_init();
@@ -61,6 +83,11 @@ static void test_duplicate(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Napis test ktery overi, ze si tabulka kopiruje retezec klice:
+ * vloz "abc" z lokalniho pole char name[8], pak prepis name[0] na 'z' a over
+ * ze "abc" jde dal najit a "zbc" v tabulce neni."
+ */
 static void test_name_is_copied(void)
 {
     SymTable *t = symtable_init();
@@ -73,6 +100,12 @@ static void test_name_is_copied(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Pridej zatezovy test pro kolize a zvetsovani tabulky: vloz
+ * "first" a uloz si ukazatel, pak v cyklu vloz 2000 polozek var_0..var_1999
+ * (stridave defined true/false). Over ze vsechny jdou najit se spravnymi daty,
+ * var_2000 neexistuje a ze puvodni ukazatel na "first" plati i po resize."
+ */
 /* Many items force collisions and several resizes of the table */
 static void test_many_items(void)
 {
@@ -104,6 +137,10 @@ static void test_many_items(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Dodelej test na NULL argumenty u symtable_insert, symtable_find
+ * a symtable_free(NULL), at se overi ze funkce nespadnou a vrati false/NULL."
+ */
 static void test_null_args(void)
 {
     SymData d = {0};
@@ -117,6 +154,14 @@ static void test_null_args(void)
     symtable_free(t);
 }
 
+/*
+ * AI prompt: "Napis test pro zasobnik bloku ScopeStack: vlozeni do prazdneho
+ * zasobniku bez push musi selhat, pak push vnejsiho bloku s "x" (Int) a test
+ * duplicity, push vnoreneho bloku (scope_find_current vrati NULL, scope_find
+ * najde vnejsi "x"), zastineni "x" jako String s jinym ukazatelem a id plus
+ * lokalni "y". Po scope_pop musi "x" zase vracet vnejsi, "y" uz neexistuje
+ * a ukazatel na uzavrene vnitrni "x" zustava dal platny v pameti."
+ */
 /* Shadowing in nested block and visibility after leaving it */
 static void test_scopes(void)
 {
