@@ -26,6 +26,10 @@ static FILE *make_source_stream(const char *src)
     {
         return NULL;
     }
+    if (strncmp(src, "import ", 7) != 0)
+    {
+        fputs("import ifj26.*\n", f);
+    }
     fputs(src, f);
     rewind(f);
     return f;
@@ -75,8 +79,7 @@ static void test_empty_and_eol_only(void)
 
 static void test_imports_before_functions(void)
 {
-    const char *src = "import ifj26\n"
-                      "import math as m\n"
+    const char *src = "import ifj26.*\n"
                       "\n"
                       "def noop() : Unit =\n"
                       "    return\n";

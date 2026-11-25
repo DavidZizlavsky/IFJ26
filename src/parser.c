@@ -291,6 +291,24 @@ static AstNode *parse_block(void)
     return block_node;
 }
 
+/** @brief Parses initializer expression on the same line or indented next line. */
+static AstNode *parse_init_expression(void)
+{
+    if (current_token.type != TOKEN_EOL)
+    {
+        return parse_expression();
+    }
+    skip_eols();
+    bool has_indent = accept(TOKEN_INDENT);
+    AstNode *init_expr = parse_expression();
+    if (has_indent)
+    {
+        skip_eols();
+        expect(TOKEN_DEDENT, "dedent after initializer");
+    }
+    return init_expr;
+}
+
 /**
  * @brief Parses val/var definition.
  * @return NODE_VAR_DEF AST node.
@@ -315,7 +333,7 @@ static AstNode *parse_var_def(void)
     }
 
     expect(TOKEN_ASSIGN, "'=' in variable definition");
-    AstNode *init_expr = parse_expression();
+    AstNode *init_expr = parse_init_expression();
 
     AstNode *var_node = ast_new(NODE_VAR_DEF, var_line);
     if (!var_node)
@@ -610,7 +628,7 @@ static AstNode *parse_stmt(void)
             next_tok();
             next_tok();
 
-            AstNode *a_val = parse_expression();
+            AstNode *a_val = parse_init_expression();
             AstNode *a_node = ast_new(NODE_ASSIGN, a_line);
             if (!a_node)
             {
@@ -700,6 +718,10 @@ static AstNode *parse_func_def(bool is_main)
 
         while (accept(TOKEN_COMMA))
         {
+            if (current_token.type == TOKEN_BRACKET_RIGHT)
+            {
+                break;
+            }
             AstNode *next_param = parse_param();
             if (!nodelist_push(&func_node->as.func.params, next_param))
             {
@@ -720,29 +742,7 @@ static AstNode *parse_func_def(bool is_main)
 
     expect(TOKEN_ASSIGN, "'='");
 
-    AstNode *func_body = NULL;
-    if (current_token.type == TOKEN_EOL)
-    {
-        skip_eols();
-        func_body = parse_block();
-    }
-    else if (current_token.type == TOKEN_KW_IF && (!returned_type || returned_type->kind != TYPE_UNIT))
-    {
-        int if_line = current_token.line;
-        AstNode *if_expr = parse_if(true);
-        expect_stmt_end();
-
-        func_body = ast_new(NODE_RETURN, if_line);
-        if (!func_body)
-        {
-            error_exit(ERR_INTERNAL, if_line, "Malloc failed");
-        }
-        func_body->as.ret.value = if_expr;
-    }
-    else
-    {
-        func_body = parse_stmt();
-    }
+    AstNode *func_body = parse_block_or_stmt();
 
     func_node->as.func.name = func_name;
     func_node->as.func.ret_type = returned_type;
@@ -753,8 +753,34 @@ static AstNode *parse_func_def(bool is_main)
     return func_node;
 }
 
+/** @brief Checks the mandatory 'import ifj26.*' prolog. */
+static void parse_prolog(void)
+{
+    if (current_token.type != TOKEN_KW_IMPORT)
+    {
+        error_exit(ERR_SYNTAX, current_token.line, "Program must start with 'import ifj26.*'");
+    }
+    next_tok();
+
+    if (current_token.type != TOKEN_ID || !current_token.value.s || strcmp(current_token.value.s, "ifj26") != 0)
+    {
+        error_exit(ERR_SYNTAX, current_token.line, "Expected 'ifj26' in import");
+    }
+    free(current_token.value.s);
+    next_tok();
+
+    expect(TOKEN_DOT, "'.' in import");
+    expect(TOKEN_MUL, "'*' in import");
+
+    if (current_token.type != TOKEN_EOL && current_token.type != TOKEN_EOF)
+    {
+        error_exit(ERR_SYNTAX, current_token.line, "Unexpected tokens after import");
+    }
+    skip_eols();
+}
+
 /**
- * @brief Parses imports and top-level function definitions.
+ * @brief Parses prolog and top-level function definitions.
  * @return Root NODE_PROGRAM AST node.
  */
 AstNode *parse_program(void)
@@ -769,19 +795,7 @@ AstNode *parse_program(void)
     }
     nodelist_init(&root_node->as.program);
 
-    while (current_token.type == TOKEN_KW_IMPORT)
-    {
-        next_tok();
-        while (current_token.type != TOKEN_EOL && current_token.type != TOKEN_EOF)
-        {
-            if (current_token.type == TOKEN_ID || current_token.type == TOKEN_STRING_LITERAL)
-            {
-                free(current_token.value.s);
-            }
-            next_tok();
-        }
-        skip_eols();
-    }
+    parse_prolog();
 
     while (current_token.type != TOKEN_EOF)
     {
