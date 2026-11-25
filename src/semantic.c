@@ -590,7 +590,7 @@ static Type *check_lambda(AstNode *node)
     }
 
     check_block(body);
-    Type *ret_type = body->type;
+    Type *ret_type = body_value_type(body);
 
     scope_pop(scopes);
     lambda_first_id = saved_first_id;
