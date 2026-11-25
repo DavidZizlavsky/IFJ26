@@ -64,3 +64,6 @@ input.txt
 output
 output.txt
 output_run.txt
+
+# Log files
+*.log
