@@ -687,6 +687,7 @@ static AstNode *parse_expr_internal(void)
  */
 AstNode *parse_expr(void)
 {
+    has_first_tok = false;
     return parse_expr_internal();
 }
 
