@@ -13,7 +13,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 
-/** @brief What to do next from the table: shift (S), reduce (R), equal (E), or error (X). */
+/** @brief Action from the precedence table: shift (S), reduce (R), equal (E), or error (X). */
 typedef enum
 {
     S,
@@ -22,7 +22,7 @@ typedef enum
     X
 } PrecAction;
 
-/** @brief Row and column positions in the precedence table. */
+/** @brief Row and column indices in the precedence table. */
 enum
 {
     IDX_UNOP,
@@ -56,7 +56,7 @@ static const PrecAction prec_table[PREC_TABLE_SIZE][PREC_TABLE_SIZE] = {
     /*$   */ {S, S, S, S, S, S, S, S, X, S, X}};
 
 /**
- * @brief Checks if the table index is a binary operator.
+ * @brief Checks if the table index belongs to a binary operator.
  *
  * @param idx Index in the precedence table.
  * @return true if it is a binary operator, false otherwise.
@@ -66,11 +66,14 @@ static bool is_binop_idx(int idx)
     return idx == IDX_MUL || idx == IDX_ADD || idx == IDX_REL || idx == IDX_EQ || idx == IDX_AND || idx == IDX_OR;
 }
 
+/** @brief True if a token is waiting in the local pushback slot. */
 static bool has_first_tok = false;
+
+/** @brief Saved token used for one-token lookahead/pushback. */
 static Token saved_first_tok;
 
 /**
- * @brief Peeks at the next token without consuming it.
+ * @brief Looks at the next token without consuming it.
  *
  * @return Next token.
  */
@@ -84,7 +87,7 @@ static Token peek_token(void)
 }
 
 /**
- * @brief Gets the next token (either saved first token or from scanner).
+ * @brief Reads and consumes the next token (from the pushback slot or the scanner).
  *
  * @return Next token.
  */
@@ -99,18 +102,32 @@ static Token get_next_token(void)
 }
 
 /**
- * @brief Saves a token so it can be read again next time.
+ * @brief Puts a token back into the pushback slot so it is read again next time.
  *
  * @param t Token to save.
  */
 static void unget_token(Token t)
 {
+    if (has_first_tok)
+    {
+        error_exit(ERR_INTERNAL, t.line, "Expr token pushback overflow");
+    }
     saved_first_tok = t;
     has_first_tok = true;
 }
 
 /**
- * @brief Converts a token type into a precedence table index.
+ * @brief Reads the next token after an expression (used by parser.c, checks pushback first).
+ *
+ * @return Next token.
+ */
+Token expr_next_token(void)
+{
+    return get_next_token();
+}
+
+/**
+ * @brief Maps a token type to its index in the precedence table.
  *
  * @param type Token type to map.
  * @return Table index, or -1 if the token is not part of an expression.
@@ -149,12 +166,14 @@ static int get_prec_index(TokenType type)
     case TOKEN_STRING_LITERAL:
     case TOKEN_KW_TRUE:
     case TOKEN_KW_FALSE:
+    case TOKEN_KW_IF:
         return IDX_ID;
     default:
         return -1;
     }
 }
 
+/** @brief Kind of item stored on the expression stack. */
 typedef enum
 {
     ITEM_TOKEN,
@@ -183,9 +202,9 @@ typedef struct
 } PrecStack;
 
 /**
- * @brief Initializes an empty expression stack.
+ * @brief Resets the expression stack to empty.
  *
- * @param s Stack to reset.
+ * @param s Stack to initialize.
  */
 static void stack_init(PrecStack *s)
 {
@@ -193,7 +212,7 @@ static void stack_init(PrecStack *s)
 }
 
 /**
- * @brief Pushes an item onto the stack.
+ * @brief Pushes an item onto the top of the stack.
  *
  * @param s Target stack.
  * @param item Item to push.
@@ -208,7 +227,7 @@ static void stack_push(PrecStack *s, StackItem item)
 }
 
 /**
- * @brief Pops the top item from the stack.
+ * @brief Pops and returns the top item from the stack.
  *
  * @param s Source stack.
  * @return Popped stack item.
@@ -223,10 +242,10 @@ static StackItem stack_pop(PrecStack *s)
 }
 
 /**
- * @brief Inserts a '<' shift marker at the given stack position.
+ * @brief Inserts a '<' shift mark at the given position on the stack.
  *
  * @param s Target stack.
- * @param pos Index where the marker should be placed.
+ * @param pos Index where the mark should be placed.
  */
 static void stack_insert_mark(PrecStack *s, int pos)
 {
@@ -244,7 +263,7 @@ static void stack_insert_mark(PrecStack *s, int pos)
 }
 
 /**
- * @brief Finds the top terminal token on the stack.
+ * @brief Finds the topmost terminal token on the stack.
  *
  * @param s Stack to search.
  * @param stack_pos Optional output for the index on the stack.
@@ -267,10 +286,10 @@ static int get_top_terminal_index(PrecStack *s, int *stack_pos)
 }
 
 /**
- * @brief Checks if the top of the stack already has a value or ')'.
+ * @brief Checks if the top of the stack already holds a value, ID, or ')'.
  *
  * @param s Stack to check.
- * @return true if an operand/value is on top, false otherwise.
+ * @return true if an operand is on top, false otherwise.
  */
 static bool has_operand_on_top(PrecStack *s)
 {
@@ -287,7 +306,7 @@ static bool has_operand_on_top(PrecStack *s)
 }
 
 /**
- * @brief Gets the table index for the current token, handling unary '-' vs binary '-'.
+ * @brief Gets the table index for the current token, telling unary '-' apart from binary '-'.
  *
  * @param t Current token.
  * @param s Current stack.
@@ -303,7 +322,7 @@ static int get_input_index(Token t, PrecStack *s)
 }
 
 /**
- * @brief Parses comma-separated arguments until ')'.
+ * @brief Parses comma-separated call arguments until ')'.
  *
  * @param args Argument list to fill.
  */
@@ -357,10 +376,10 @@ static AstNode *parse_call(Token id)
 }
 
 /**
- * @brief Parses trailing `.member` accesses and `(...)` calls on an expression.
+ * @brief Parses chained `.member` accesses and `(...)` calls after an expression.
  *
  * @param base Starting AST node.
- * @return AST node with any trailing member accesses or calls.
+ * @return AST node with any trailing member accesses or calls attached.
  */
 static AstNode *parse_postfix(AstNode *base)
 {
@@ -408,9 +427,9 @@ static AstNode *parse_postfix(AstNode *base)
 }
 
 /**
- * @brief Creates a leaf AST node for a literal or variable.
+ * @brief Creates a leaf AST node for a literal or variable token.
  *
- * @param t Token to turn into an AST node.
+ * @param t Operand token.
  * @return New leaf AST node.
  */
 static AstNode *make_leaf(Token t)
@@ -450,29 +469,10 @@ static AstNode *make_leaf(Token t)
 }
 
 /**
- * @brief Parses `=>` and the body of a lambda expression.
+ * @brief Checks if `(` starts a lambda (`() =>` or `(id : ...`); puts tokens back if not.
  *
- * @param lam Lambda node with parsed parameters.
- * @return Finished NODE_LAMBDA AST node.
- */
-static AstNode *parse_lambda_tail(AstNode *lam)
-{
-    Token arrow = get_next_token();
-    if (arrow.type != TOKEN_LAMBDA_ARROW)
-    {
-        error_exit(ERR_SYNTAX, arrow.line, "Expected '=>' in lambda");
-    }
-    lam->as.lambda.body = parse_expr();
-    lam->as.lambda.ret_type = NULL;
-    lam->as.lambda.cg_label = NULL;
-    return lam;
-}
-
-/**
- * @brief Tries to parse a lambda starting with `(`; puts tokens back if it is not a lambda.
- *
- * @param open Opening '(' token.
- * @return NODE_LAMBDA node, or NULL if it is a normal group or `()`.
+ * @param open Already consumed '(' token.
+ * @return NODE_LAMBDA AST node, or NULL if it is not a lambda.
  */
 static AstNode *try_parse_lambda(Token open)
 {
@@ -483,9 +483,10 @@ static AstNode *try_parse_lambda(Token open)
         Token close = get_next_token();
         if (peek_token().type == TOKEN_LAMBDA_ARROW)
         {
-            AstNode *lam = ast_new(NODE_LAMBDA, open.line);
-            nodelist_init(&lam->as.lambda.params);
-            return parse_lambda_tail(lam);
+            Token after;
+            AstNode *lam = parse_lambda_external(open, NULL, &after);
+            unget_token(after);
+            return lam;
         }
         unget_token(close);
         return NULL;
@@ -503,47 +504,14 @@ static AstNode *try_parse_lambda(Token open)
         return NULL;
     }
 
-    AstNode *lam = ast_new(NODE_LAMBDA, open.line);
-    nodelist_init(&lam->as.lambda.params);
-
-    while (true)
-    {
-        get_next_token();
-
-        Token after;
-        Type *type = parse_type_external(&after);
-        unget_token(after);
-
-        AstNode *p = ast_new(NODE_PARAM, id.line);
-        p->as.param.name = id.value.s;
-        p->as.param.type = type;
-        p->as.param.sym = NULL;
-        if (!nodelist_push(&lam->as.lambda.params, p))
-        {
-            error_exit(ERR_INTERNAL, id.line, "List allocation error");
-        }
-
-        Token sep = get_next_token();
-        if (sep.type == TOKEN_BRACKET_RIGHT)
-        {
-            break;
-        }
-        if (sep.type != TOKEN_COMMA)
-        {
-            error_exit(ERR_SYNTAX, sep.line, "Expected ',' or ')' in lambda parameters");
-        }
-        id = get_next_token();
-        if (id.type != TOKEN_ID || peek_token().type != TOKEN_COLON)
-        {
-            error_exit(ERR_SYNTAX, id.line, "Lambda parameter must be 'name : Type'");
-        }
-    }
-
-    return parse_lambda_tail(lam);
+    Token after;
+    AstNode *lam = parse_lambda_external(open, &id, &after);
+    unget_token(after);
+    return lam;
 }
 
 /**
- * @brief Parses an expression using the precedence table and returns its AST.
+ * @brief Main shift/reduce loop that builds the expression AST using the precedence table.
  *
  * @return Root AST node of the expression.
  */
@@ -581,6 +549,16 @@ static AstNode *parse_expr_internal(void)
         if (action == S)
         {
             Token consumed = get_next_token();
+
+            if (consumed.type == TOKEN_KW_IF)
+            {
+                Token after;
+                AstNode *if_node = parse_if_external(consumed, &after);
+                unget_token(after);
+                StackItem res = {.type = ITEM_AST, .idx = -1, .data.node = if_node};
+                stack_push(&stack, res);
+                continue;
+            }
 
             if (consumed.type == TOKEN_BRACKET_LEFT)
             {
@@ -709,12 +687,11 @@ static AstNode *parse_expr_internal(void)
  */
 AstNode *parse_expr(void)
 {
-    has_first_tok = false;
     return parse_expr_internal();
 }
 
 /**
- * @brief Parses an expression starting from a given first token.
+ * @brief Parses an expression starting from an already-read first token.
  *
  * @param first First token of the expression.
  * @return Root AST node of the parsed expression.
