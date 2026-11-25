@@ -79,6 +79,7 @@ typedef enum
     TOKEN_BRACKET_RIGHT, // ')'
     TOKEN_LAMBDA_ARROW,  // => (LAMBDA)
     TOKEN_ARROW_LEFT,    // <- (CONTROL extension)
+    TOKEN_UNDERSCORE,
 
     // Special tokens
     TOKEN_INDENT,
