@@ -3,7 +3,7 @@
  *
  * @file parser.c
  * @author Daniel Forman
- * @brief Recursive descent parser for IFJ26 programs and statements.
+ * @brief Recursive descent parser for IFJ26.
  */
 
 #include "parser.h"
@@ -13,22 +13,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** @brief Current token read from the scanner. */
+/** @brief Current token from scanner. */
 static Token current_token;
 
-/** @brief Previous token type, used to detect when a statement ends right after a block DEDENT. */
+/** @brief Previous token type (for DEDENT check after blocks). */
 static TokenType prev_token_type = TOKEN_EOF;
 
-/** @brief >0 inside a single-line `if ... then stmt`, where `else` can end the statement. */
+/** @brief Nesting depth for inline if-then statements. */
 static int inline_then_depth = 0;
+
+/** @brief Flag set when external if/lambda ends with a block DEDENT. */
+static bool external_ended_dedent = false;
 
 static AstNode *parse_stmt(void);
 static AstNode *parse_block(void);
 static AstNode *parse_if(bool is_expr);
 
-/**
- * @brief Moves to the next token from the scanner and remembers the previous token type.
- */
+/** @brief Loads next token and saves previous type. */
 static void next_tok(void)
 {
     prev_token_type = current_token.type;
@@ -36,9 +37,8 @@ static void next_tok(void)
 }
 
 /**
- * @brief Parses an expression starting at current_token and moves to the token after it.
- *
- * @return AST node for the parsed expression.
+ * @brief Parses an expression from current_token and moves past it.
+ * @return Expression AST node.
  */
 static AstNode *parse_expression(void)
 {
@@ -47,16 +47,16 @@ static AstNode *parse_expression(void)
         return parse_if(true);
     }
 
+    external_ended_dedent = false;
     AstNode *expr = parse_expr_from(current_token);
 
-    prev_token_type = current_token.type;
+    prev_token_type = external_ended_dedent ? TOKEN_DEDENT : current_token.type;
+    external_ended_dedent = false;
     current_token = expr_next_token();
     return expr;
 }
 
-/**
- * @brief Skips all consecutive end-of-line tokens.
- */
+/** @brief Skips EOL tokens. */
 static void skip_eols(void)
 {
     while (current_token.type == TOKEN_EOL)
@@ -65,12 +65,7 @@ static void skip_eols(void)
     }
 }
 
-/**
- * @brief Consumes current_token if it matches the given type.
- *
- * @param type Token type to match.
- * @return true if matched and consumed, false otherwise.
- */
+/** @brief Consumes current_token if it matches type. */
 static bool accept(TokenType type)
 {
     if (current_token.type == type)
@@ -81,15 +76,10 @@ static bool accept(TokenType type)
     return false;
 }
 
-/**
- * @brief Matches a contextual keyword (like to, until, by) that the scanner returns as an ID.
- *
- * @param kw Expected keyword string.
- * @return true if matched and consumed, false otherwise.
- */
+/** @brief Matches contextual keywords (to, until, by) sent as TOKEN_ID. */
 static bool accept_contextual_kw(const char *kw)
 {
-    if (current_token.type == TOKEN_ID && current_token.value.s != NULL && strcmp(current_token.value.s, kw) == 0)
+    if (current_token.type == TOKEN_ID && current_token.value.s && strcmp(current_token.value.s, kw) == 0)
     {
         free(current_token.value.s);
         next_tok();
@@ -98,12 +88,7 @@ static bool accept_contextual_kw(const char *kw)
     return false;
 }
 
-/**
- * @brief Checks that current_token has the expected type and consumes it, otherwise exits with syntax error.
- *
- * @param type Expected token type.
- * @param msg Text describing what was expected.
- */
+/** @brief Requires current_token to have given type, otherwise exits with syntax error. */
 static void expect(TokenType type, const char *msg)
 {
     if (current_token.type != type)
@@ -113,9 +98,7 @@ static void expect(TokenType type, const char *msg)
     next_tok();
 }
 
-/**
- * @brief Checks that a statement ends properly (EOL, ';', DEDENT, EOF, or inline 'else').
- */
+/** @brief Checks end of statement (EOL, ';', DEDENT, EOF, or inline else). */
 static void expect_stmt_end(void)
 {
     if (current_token.type == TOKEN_EOL || current_token.type == TOKEN_SEMICOLON)
@@ -125,7 +108,7 @@ static void expect_stmt_end(void)
     }
     else if (current_token.type == TOKEN_KW_ELSE && inline_then_depth > 0)
     {
-        /* ok for inline `if c then stmt else stmt` */
+        /* inline if c then stmt else stmt */
     }
     else if (current_token.type != TOKEN_DEDENT && current_token.type != TOKEN_EOF && prev_token_type != TOKEN_DEDENT)
     {
@@ -134,8 +117,7 @@ static void expect_stmt_end(void)
 }
 
 /**
- * @brief Parses basic types and function types like (Int, Int) => Int.
- *
+ * @brief Parses basic and function types.
  * @return Parsed Type pointer.
  */
 static Type *parse_type(void)
@@ -261,11 +243,7 @@ static Type *parse_type(void)
     return parsed_type;
 }
 
-/**
- * @brief Parses either an indented block (after EOL) or a single statement on the same line.
- *
- * @return Block or statement AST node.
- */
+/** @brief Parses either an indented block after EOL or a single statement. */
 static AstNode *parse_block_or_stmt(void)
 {
     if (current_token.type == TOKEN_EOL)
@@ -280,8 +258,7 @@ static AstNode *parse_block_or_stmt(void)
 }
 
 /**
- * @brief Parses an indented block of statements (INDENT ... DEDENT).
- *
+ * @brief Parses an indented block (INDENT ... DEDENT).
  * @return NODE_BLOCK AST node.
  */
 static AstNode *parse_block(void)
@@ -292,7 +269,7 @@ static AstNode *parse_block(void)
     AstNode *block_node = ast_new(NODE_BLOCK, start_line);
     if (!block_node)
     {
-        error_exit(ERR_INTERNAL, start_line, "Malloc failed for block");
+        error_exit(ERR_INTERNAL, start_line, "Malloc failed");
     }
     nodelist_init(&block_node->as.block);
 
@@ -302,7 +279,7 @@ static AstNode *parse_block(void)
         AstNode *statement = parse_stmt();
         if (!nodelist_push(&block_node->as.block, statement))
         {
-            error_exit(ERR_INTERNAL, current_token.line, "List allocation error");
+            error_exit(ERR_INTERNAL, current_token.line, "Alloc error");
         }
         skip_eols();
     }
@@ -315,8 +292,7 @@ static AstNode *parse_block(void)
 }
 
 /**
- * @brief Parses a `val` or `var` variable definition.
- *
+ * @brief Parses val/var definition.
  * @return NODE_VAR_DEF AST node.
  */
 static AstNode *parse_var_def(void)
@@ -356,9 +332,8 @@ static AstNode *parse_var_def(void)
 }
 
 /**
- * @brief Parses `if ... then ... [else ...]`, either as a statement or an expression.
- *
- * @param is_expr true for an if-expression, false for an if-statement.
+ * @brief Parses if-then-else as statement or expression.
+ * @param is_expr true for if-expression, false for if-statement.
  * @return NODE_IF AST node.
  */
 static AstNode *parse_if(bool is_expr)
@@ -419,8 +394,7 @@ static AstNode *parse_if(bool is_expr)
 }
 
 /**
- * @brief Parses a `while ... do ...` loop.
- *
+ * @brief Parses while loop.
  * @return NODE_WHILE AST node.
  */
 static AstNode *parse_while(void)
@@ -445,8 +419,7 @@ static AstNode *parse_while(void)
 }
 
 /**
- * @brief Parses a `for` loop with ranges (to/until/by) or iterable and optional guards.
- *
+ * @brief Parses for loop (range to/until/by or iterable + optional if guards).
  * @return NODE_FOR AST node.
  */
 static AstNode *parse_for(void)
@@ -578,8 +551,7 @@ static AstNode *parse_for(void)
 }
 
 /**
- * @brief Parses a `return` statement with an optional return value.
- *
+ * @brief Parses return statement.
  * @return NODE_RETURN AST node.
  */
 static AstNode *parse_return(void)
@@ -606,8 +578,7 @@ static AstNode *parse_return(void)
 }
 
 /**
- * @brief Parses one statement (var/val, if, while, for, return, assignment, or expression).
- *
+ * @brief Parses one statement.
  * @return Statement AST node.
  */
 static AstNode *parse_stmt(void)
@@ -665,8 +636,7 @@ static AstNode *parse_stmt(void)
 }
 
 /**
- * @brief Parses a single `name : Type` function parameter.
- *
+ * @brief Parses one parameter (name : Type).
  * @return NODE_PARAM AST node.
  */
 static AstNode *parse_param(void)
@@ -696,9 +666,8 @@ static AstNode *parse_param(void)
 }
 
 /**
- * @brief Parses a `def` function definition, optionally marked with `@main`.
- *
- * @param is_main true if `@main` appeared right before `def`.
+ * @brief Parses function definition (def ...).
+ * @param is_main true if marked with @main.
  * @return NODE_FUNC_DEF AST node.
  */
 static AstNode *parse_func_def(bool is_main)
@@ -751,7 +720,29 @@ static AstNode *parse_func_def(bool is_main)
 
     expect(TOKEN_ASSIGN, "'='");
 
-    AstNode *func_body = parse_block_or_stmt();
+    AstNode *func_body = NULL;
+    if (current_token.type == TOKEN_EOL)
+    {
+        skip_eols();
+        func_body = parse_block();
+    }
+    else if (current_token.type == TOKEN_KW_IF && (!returned_type || returned_type->kind != TYPE_UNIT))
+    {
+        int if_line = current_token.line;
+        AstNode *if_expr = parse_if(true);
+        expect_stmt_end();
+
+        func_body = ast_new(NODE_RETURN, if_line);
+        if (!func_body)
+        {
+            error_exit(ERR_INTERNAL, if_line, "Malloc failed");
+        }
+        func_body->as.ret.value = if_expr;
+    }
+    else
+    {
+        func_body = parse_stmt();
+    }
 
     func_node->as.func.name = func_name;
     func_node->as.func.ret_type = returned_type;
@@ -763,8 +754,7 @@ static AstNode *parse_func_def(bool is_main)
 }
 
 /**
- * @brief Entry point: parses imports and top-level function definitions into an AST.
- *
+ * @brief Parses imports and top-level function definitions.
  * @return Root NODE_PROGRAM AST node.
  */
 AstNode *parse_program(void)
@@ -821,67 +811,66 @@ AstNode *parse_program(void)
 }
 
 /**
- * @brief Helper for expr.c to parse an `if` expression (saves and restores parser token state).
- *
- * @param if_tok Already consumed `if` token.
- * @param after Output for the first token right after the if-expression.
- * @return NODE_IF AST node marked as an expression.
+ * @brief Parses if-expression when called from expr.c.
+ * @param if_tok Already consumed 'if' token.
+ * @param after Output for the next token after if-expression.
+ * @return NODE_IF AST node.
  */
 AstNode *parse_if_external(Token if_tok, Token *after)
 {
-    Token saved = current_token;
+    Token saved_tok = current_token;
     TokenType saved_prev = prev_token_type;
 
     current_token = if_tok;
-    AstNode *node = parse_if(true);
+    AstNode *if_node = parse_if(true);
 
+    external_ended_dedent = (prev_token_type == TOKEN_DEDENT);
     *after = current_token;
-    current_token = saved;
+    current_token = saved_tok;
     prev_token_type = saved_prev;
-    return node;
+    return if_node;
 }
 
 /**
- * @brief Helper for expr.c to parse a lambda after '(' (and optional first param ID) was already read.
- *
+ * @brief Parses lambda when called from expr.c after '(' was read.
  * @param open Already consumed '(' token.
- * @param first_id Already consumed first parameter name, or NULL for `() =>`.
- * @param after Output for the first token right after the lambda.
+ * @param first_id First parameter ID token, or NULL for () =>.
+ * @param after Output for the next token after lambda.
  * @return NODE_LAMBDA AST node.
  */
 AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
 {
-    Token saved = current_token;
+    Token saved_tok = current_token;
     TokenType saved_prev = prev_token_type;
 
-    AstNode *lam = ast_new(NODE_LAMBDA, open.line);
-    if (!lam)
+    AstNode *lam_node = ast_new(NODE_LAMBDA, open.line);
+    if (!lam_node)
     {
         error_exit(ERR_INTERNAL, open.line, "Malloc failed");
     }
-    nodelist_init(&lam->as.lambda.params);
+    nodelist_init(&lam_node->as.lambda.params);
 
     next_tok();
 
-    if (first_id != NULL)
+    if (first_id)
     {
-        Token id = *first_id;
+        Token p_id = *first_id;
         while (true)
         {
-            expect(TOKEN_COLON, "':' after lambda parameter name");
-            Type *type = parse_type();
+            expect(TOKEN_COLON, "':' in lambda parameter");
+            Type *p_type = parse_type();
 
-            AstNode *p = ast_new(NODE_PARAM, id.line);
-            if (!p)
+            AstNode *p_node = ast_new(NODE_PARAM, p_id.line);
+            if (!p_node)
             {
-                error_exit(ERR_INTERNAL, id.line, "Malloc failed");
+                error_exit(ERR_INTERNAL, p_id.line, "Malloc failed");
             }
-            p->as.param.name = id.value.s;
-            p->as.param.type = type;
-            p->as.param.sym = NULL;
-            if (!nodelist_push(&lam->as.lambda.params, p))
+            p_node->as.param.name = p_id.value.s;
+            p_node->as.param.type = p_type;
+            p_node->as.param.sym = NULL;
+            if (!nodelist_push(&lam_node->as.lambda.params, p_node))
             {
-                error_exit(ERR_INTERNAL, id.line, "List allocation error");
+                error_exit(ERR_INTERNAL, p_id.line, "Alloc error");
             }
 
             if (!accept(TOKEN_COMMA))
@@ -890,9 +879,9 @@ AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
             }
             if (current_token.type != TOKEN_ID)
             {
-                error_exit(ERR_SYNTAX, current_token.line, "Lambda parameter name expected");
+                error_exit(ERR_SYNTAX, current_token.line, "Parameter name missing");
             }
-            id = current_token;
+            p_id = current_token;
             next_tok();
         }
         expect(TOKEN_BRACKET_RIGHT, "')' after lambda parameters");
@@ -903,17 +892,18 @@ AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
     if (current_token.type == TOKEN_EOL)
     {
         skip_eols();
-        lam->as.lambda.body = parse_block();
+        lam_node->as.lambda.body = parse_block();
     }
     else
     {
-        lam->as.lambda.body = parse_expression();
+        lam_node->as.lambda.body = parse_expression();
     }
-    lam->as.lambda.ret_type = NULL;
-    lam->as.lambda.cg_label = NULL;
+    lam_node->as.lambda.ret_type = NULL;
+    lam_node->as.lambda.cg_label = NULL;
 
+    external_ended_dedent = (prev_token_type == TOKEN_DEDENT);
     *after = current_token;
-    current_token = saved;
+    current_token = saved_tok;
     prev_token_type = saved_prev;
-    return lam;
+    return lam_node;
 }
