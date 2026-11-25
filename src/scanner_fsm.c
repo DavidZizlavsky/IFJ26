@@ -341,7 +341,6 @@ bool fsm_is_final(FsmState state)
     {
     case FSM_NONE:
     case FSM_START:
-    case FSM_ID_START:
     case FSM_INT_DECOR:
     case FSM_DOUBLE_BEG:
     case FSM_DOUBLE_DECOR:
@@ -365,6 +364,7 @@ bool fsm_is_final(FsmState state)
     case FSM_ERROR:
         return false;
     case FSM_ID:
+    case FSM_ID_START:
     case FSM_INT:
     case FSM_DOUBLE:
     case FSM_DOUBLE_END:

@@ -139,6 +139,8 @@ const char *token_get_type_name(TokenType type)
         return "=>";
     case TOKEN_ARROW_LEFT:
         return "<-";
+    case TOKEN_UNDERSCORE:
+        return "_";
     }
 
     return TOKEN_UNNAMED;

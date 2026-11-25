@@ -29,7 +29,7 @@ int main(void)
     // ID
     CHECK(test_run("abcd_123_456") == FSM_ID);
     CHECK(test_run("_a") == FSM_ID);
-    CHECK(fsm_is_final(test_run("_")) == false);
+    CHECK(test_run("_") != FSM_ID);
     CHECK(test_run("_m_azAZ019__") == FSM_ID);
     // ZERO
     CHECK(test_run("0") == FSM_ZERO);
@@ -114,6 +114,7 @@ int main(void)
     CHECK(test_run("=") == FSM_ASSIGN);
     CHECK(test_run("=>") == FSM_LAMBDA);
     CHECK(test_run("==") == FSM_EQUAL);
+    CHECK(test_run("_") == FSM_ID_START);
     CHECK(!fsm_is_final(test_run("+ ")));
     CHECK(!fsm_is_final(test_run("- ")));
     CHECK(!fsm_is_final(test_run("/ ")));

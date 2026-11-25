@@ -106,6 +106,7 @@ int main(void)
     CHECK(test_compare_int_literal("9876", 9876));
     CHECK(test_compare_int_literal("123", 123));
     CHECK(test_compare_int_literal("-8123", -8123));
+    CHECK(test_compare_int_literal("-9_1_2_3", -9123));
 
     // DOUBLE Literals
     CHECK(test_compare_double_literal("0", 0.0));
@@ -120,6 +121,7 @@ int main(void)
     CHECK(test_compare_double_literal("1.5e+16", 1.5e+16));
     CHECK(test_compare_double_literal("-2.8e+8", -2.8e+8));
     CHECK(test_compare_double_literal("-99.9e-9", -99.9e-9));
+    CHECK(test_compare_double_literal("-9_9.9e-9d", -99.9e-9));
 
     return TEST_RESULT();
 }

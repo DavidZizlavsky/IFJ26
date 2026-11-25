@@ -189,7 +189,6 @@ static Token scanner_finish_token(FsmState state, int line)
     {
     case FSM_NONE:
     case FSM_START:
-    case FSM_ID_START:
     case FSM_INT_DECOR:
     case FSM_DOUBLE_BEG:
     case FSM_DOUBLE_DECOR:
@@ -280,7 +279,10 @@ static Token scanner_finish_token(FsmState state, int line)
         return scanner_make_token(TOKEN_LAMBDA_ARROW, line);
     case FSM_EQUAL:
         return scanner_make_token(TOKEN_EQUAL, line);
+    case FSM_ID_START:
+        return scanner_make_token(TOKEN_UNDERSCORE, line);
     }
+
     error_exit(ERR_INTERNAL, line, "scanner_finish_token couldn't pick correct state");
 }
 
