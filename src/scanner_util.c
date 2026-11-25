@@ -68,12 +68,34 @@ TokenType scanner_is_keyword(const char *input)
     return TOKEN_ID;
 }
 
+static void scanner_strip_separators(char *input)
+{
+    size_t index = 0;
+    for (size_t i = 0; i <= strlen(input); i++)
+    {
+        if (input[i] == '_' || input[i] == 'd' || input[i] == 'D')
+        {
+            continue;
+        }
+        if (index != i)
+            input[index] = input[i];
+        index++;
+    }
+}
+
 long long scanner_parse_int_literal(const char *input)
 {
     size_t input_length = strlen(input);
     if (input_length == 0)
         return 0;
-    return strtoll(input, NULL, 10);
+
+    char *buffer = malloc(strlen(input) + 1);
+    strcpy(buffer, input);
+    scanner_strip_separators(buffer);
+    long long result = strtoll(buffer, NULL, 10);
+    free(buffer);
+
+    return result;
 }
 
 double scanner_parse_double_literal(const char *input)
@@ -81,7 +103,14 @@ double scanner_parse_double_literal(const char *input)
     size_t input_length = strlen(input);
     if (input_length == 0)
         return 0.0;
-    return strtod(input, NULL);
+
+    char *buffer = malloc(strlen(input) + 1);
+    strcpy(buffer, input);
+    scanner_strip_separators(buffer);
+    double result = strtod(buffer, NULL);
+    free(buffer);
+
+    return result;
 }
 
 bool scanner_decode_string(const char *input, DynStr *output)
