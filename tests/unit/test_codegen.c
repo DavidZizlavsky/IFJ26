@@ -932,7 +932,10 @@ static void test_builtin_function_definitions(void)
     check_builtin_body(output, "readDouble", "readBoolean", "MOVE LF@$cg$input float@0x0p+0\n");
     check_builtin_body(output, "readBoolean", "toInt", "READ LF@$cg$input bool\n");
     check_builtin_body(output, "readBoolean", "toInt", "MOVE LF@$cg$input bool@false\n");
-    check_builtin_body(output, "toInt", "strLength", "PUSHFRAME\nFLOAT2INTS\n");
+    check_builtin_body(output, "toInt", "strLength",
+                       "PUSHS LF@$cg$value\n"
+                       "FLOAT2INTS\n"
+                       "POPS LF@$cg$result\n");
     check_builtin_body(output, "strLength", "toStr",
                        "POPS LF@$cg$value\n"
                        "STRLEN LF@$cg$result LF@$cg$value\n"
@@ -967,6 +970,13 @@ static void test_builtin_function_definitions(void)
                        "ADD LF@$cg$index LF@$cg$index int@1\n"
                        "JUMP $cg$subStr_loop\n");
     check_builtin_body(output, "subStr", "floor", "LABEL $cg$subStr_error\nEXIT int@40\n");
+    check_builtin_body(output, "toInt", "strLength", "GT LF@$cg$cond LF@$cg$value float@0x1.fffffffc00000p+30\n");
+
+    check_builtin_body(output, "toInt", "strLength", "LT LF@$cg$cond LF@$cg$value float@-0x1p+31\n");
+
+    check_builtin_body(output, "toInt", "strLength", "MOVE LF@$cg$result int@2147483647\n");
+
+    check_builtin_body(output, "toInt", "strLength", "MOVE LF@$cg$result int@-2147483648\n");
     free(output);
 }
 
