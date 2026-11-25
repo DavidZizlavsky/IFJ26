@@ -526,6 +526,7 @@ static Type *check_var(AstNode *node)
 }
 
 static void check_block(AstNode *body);
+static Type *body_value_type(AstNode *body);
 
 /**
  * @brief Checks anonymous function '(p1: T1, p2: T2) => body'
@@ -862,6 +863,35 @@ static Type *check_member(AstNode *node)
 }
 
 /**
+ * @brief Determines result type of if from types of its branches
+ *
+ * @note Handles implicit Int -> Double conversion, otherwise error 6
+ *
+ * @param then_type Synthesized type of then branch
+ * @param else_type Synthesized type of else branch
+ * @param line Line number of if node
+ * @return Resulting type E.type
+ */
+static Type *if_result_type(Type *then_type, Type *else_type, int line)
+{
+    if (type_equal(then_type, else_type))
+    {
+        return then_type;
+    }
+    else if (is_number(then_type) && is_number(else_type))
+    {
+        /* Int and Double => implicit conversion to Double */
+        return type_basic(TYPE_DOUBLE);
+    }
+    else
+    {
+        error_exit(ERR_SEM_TYPE, line, "branches of 'if' have incompatible types");
+    }
+
+    return NULL;
+}
+
+/**
  * @brief Checks 'if' expression (if <cond> then <expr1> else <expr2>)
  *
  * @note Both branches must have compatible types (Int and Double yield Double)
@@ -893,24 +923,10 @@ static Type *check_if_expr(AstNode *node)
     check_block(else_b);
 
     /* synthesized type E.type from branches */
-    Type *then_type = then_b->type;
-    Type *else_type = else_b->type;
+    Type *then_type = body_value_type(then_b);
+    Type *else_type = body_value_type(else_b);
 
-    if (type_equal(then_type, else_type))
-    {
-        return then_type;
-    }
-    else if (is_number(then_type) && is_number(else_type))
-    {
-        /* Int and Double => implicit conversion to Double */
-        return type_basic(TYPE_DOUBLE);
-    }
-    else
-    {
-        error_exit(ERR_SEM_TYPE, node->line, "branches of 'if' expression have incompatible types");
-    }
-
-    return NULL;
+    return if_result_type(then_type, else_type, node->line);
 }
 
 /**
@@ -1424,23 +1440,10 @@ static void check_body_result(AstNode *func)
         return;
     }
 
-    AstNode *last_stmt = body;
-    if (body->kind == NODE_BLOCK)
-    {
-        size_t stmt_count = body->as.block.count;
-        if (stmt_count > 0)
-        {
-            last_stmt = body->as.block.items[stmt_count - 1];
-        }
-    }
+    /* get synthesized result type of body */
+    Type *res_type = body_value_type(body);
 
-    /* non-Unit function can end with 'if' statement only when all branches return => error 6 */
-    if (last_stmt->kind == NODE_IF)
-    {
-        error_exit(ERR_SEM_TYPE, last_stmt->line, "function can end with 'if' only when all branches return");
-    }
-
-    if (!type_assignable(ret_type, body->type))
+    if (!type_assignable(ret_type, res_type))
     {
         error_exit(ERR_SEM_TYPE, func->line, "result of function '%s' does not match its return type",
                    func->as.func.name);
@@ -1484,14 +1487,20 @@ static bool is_branch_unit(AstNode *branch)
 }
 
 /**
- * @brief Infers return type of function without explicit type and updates TS in B0
+ * @brief Gets synthesized result type of body or branch
  *
- * @param func AST node of function definition
+ * @note Converts trailing non-Unit if statement into if expression
+ *
+ * @param body AST node of body or branch
+ * @return Result type of body
  */
-static void infer_return_type(AstNode *func)
+static Type *body_value_type(AstNode *body)
 {
-    AstNode *body = func->as.func.body;
-    Type *res_type = body->type;
+    if (!body)
+    {
+        /* missing 'else' acts as () => Unit */
+        return type_basic(TYPE_UNIT);
+    }
 
     AstNode *last_stmt = body;
     if (body->kind == NODE_BLOCK)
@@ -1503,16 +1512,48 @@ static void infer_return_type(AstNode *func)
         }
     }
 
-    /* function without return type can end with 'if' only if all branches are Unit. 3. rule*/
-    if (last_stmt->kind == NODE_IF)
+    /* not a trailing 'if' statement => keep type from check_body_stmts */
+    if (last_stmt->kind != NODE_IF || last_stmt->as.if_stmt.is_expr)
     {
-        if (!is_branch_unit(body))
-        {
-            error_exit(ERR_SEM_TYPE, func->line, "cannot infer return type of '%s' ('if' branches are not Unit)",
-                       func->as.func.name);
-        }
-        res_type = type_basic(TYPE_UNIT);
+        return body->type;
     }
+
+    /* all branches are Unit => stays 'if' statement with result () */
+    if (is_branch_unit(body))
+    {
+        return type_basic(TYPE_UNIT);
+    }
+
+    AstNode *then_b = last_stmt->as.if_stmt.then_b;
+    AstNode *else_b = last_stmt->as.if_stmt.else_b;
+
+    /* 'if' without 'else' cannot be used as a value => error 6 */
+    if (else_b == NULL)
+    {
+        error_exit(ERR_SEM_TYPE, last_stmt->line, "'if' without 'else' cannot be used as a value");
+    }
+
+    Type *then_type = body_value_type(then_b);
+    Type *else_type = body_value_type(else_b);
+    Type *res_type = if_result_type(then_type, else_type, last_stmt->line);
+
+    /* mark trailing 'if' as expression and propagate E.type */
+    last_stmt->as.if_stmt.is_expr = true;
+    last_stmt->type = res_type;
+    body->type = res_type;
+
+    return res_type;
+}
+
+/**
+ * @brief Infers return type of function without explicit type and updates TS in B0
+ *
+ * @param func AST node of function definition
+ */
+static void infer_return_type(AstNode *func)
+{
+    AstNode *body = func->as.func.body;
+    Type *res_type = body_value_type(body);
 
     if (res_type->kind == TYPE_UNKNOWN)
     {
