@@ -3,20 +3,18 @@
  *
  * @file test_semantic.c
  * @brief Unit tests for semantic analysis (types and symbols written into AST)
- * @author Josef Jindra
  *
- * AI: Claude (Anthropic), prompt: "Napiš mi unit testy pro dosavadní sémantiku
- * do test_semantic.c ve stejném stylu jako máme test_symtable.c (přikládám
- * hlavičkové soubory ast.h, types.h, symtable.h, semantic.h a test.h). Parser
- * zatím nepoužívej, udělej si nahoře malé helpery na ruční složení AST přes
- * ast_new a str_dup. V testech po zavolání semantic_analyze přes CHECK ověř,
- * že se do AST uzlů správně propisuje node->type a ukazatele sym (u var, var_def,
- * assign, param a func) + příznaky is_mutable a různá id. Dej tam testy na
- * proměnné a výrazy, typy operátorů (včetně Int -> Double a vnořených výrazů),
- * shadowing parametru funkce lokální proměnnou a registraci jednořádkové funkce.
- * Chybové stavy netestuj (error_exit ukončuje program) a nezapomeň na konci
- * uvolnit paměť (semantic_free, ast_free, types_free_all) kvůli Valgrindu."
- * další testy např. pro bool, lambdu, valmem atd. jsou generovány promptem po vzoru výše.
+ * @author Josef Jindra (xjindrj00)
+ *
+ * AI: Claude (Anthropic) - unit testy vznikaly postupne po jednotlivych
+ * castech semantiky, konkretni prompty jsou vzdy nad jednotlivymi testy.
+ * Zakladni zadani pro kostru souboru a helpery:
+ * "Zaloz mi test_semantic.c ve stejnem stylu jako mame test_symtable.c
+ * (posilam ast.h, types.h, symtable.h, semantic.h, dynstr.h a test.h).
+ * Parser nepouzivej, nahore udelej kratke helpery na rucni slozeni AST pres
+ * ast_new, str_dup a nodelist_push a pomocnou funkci na program s @main.
+ * Chybove stavy netestuj (error_exit shodi proces) a na konci kazdeho testu
+ * uvolni pamet pres semantic_free a ast_free (v main types_free_all) kvuli Valgrindu."
  */
 
 #include "ast.h"
@@ -230,6 +228,12 @@ static Type *t_int_to(TypeKind ret)
 
 /* ---------- tests ---------- */
 
+/*
+ * AI prompt: "Pridej prvni test na promenne a zakladni vyrazy: val a = 1,
+ * var b: Double = a (konverze Int -> Double), prirazeni b = 2.5, scitani a + b,
+ * spojeni dvou stringu, unarni minus -a a porovnani a < b. Pres CHECK over
+ * node->type, ukazatele sym, is_mutable a ze a, b maji ruzna id."
+ */
 /* val a = 1; var b: Double = a; b = 2.5; val c = a + b; val s = "" + ""; val d = -a; a < b */
 static void test_variables_and_expressions(void)
 {
@@ -279,6 +283,11 @@ static void test_variables_and_expressions(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Napis test na vysledne typy operatoru: Int*Int, Int/Double,
+ * Double-Int, porovnani stringu (>=, !=), rovnost Int == Double, -Double
+ * a vnoreny vyraz (1 + 2.5) * -3. Over i ze levy operand si necha typ Int."
+ */
 /* result types of operators, including the nested expression (1 + 2.5) * -3 */
 static void test_operator_types(void)
 {
@@ -325,6 +334,11 @@ static void test_operator_types(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej test na shadowing parametru: funkce foo(x: Int): Int,
+ * kde uvnitr tela udelam lokalni val x = 5 a vratim x. Over ze parametr je
+ * nemodifikovatelny a pouziti x odkazuje na lokalni promennou s jinym id."
+ */
 /* def foo(x: Int): Int = val x = 5; x   (local variable shadows parameter) */
 static void test_shadowing_parameter(void)
 {
@@ -354,6 +368,11 @@ static void test_shadowing_parameter(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Napis test na registraci jednoradkove funkce bez navratoveho
+ * typu def foo(a: Int, b: Double) = a. Over zaznam v TS (is_function, TYPE_FUNC,
+ * pocet a typy parametru), odvozeny navratovy typ Int a sym u parametru a v tele."
+ */
 /* def foo(a: Int, b: Double) = a   (one-line body, parameter used in it) */
 static void test_function_registration(void)
 {
@@ -385,6 +404,12 @@ static void test_function_registration(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej helpery call a add_arg a test na volani funkci:
+ * uzivatelska funkce foo(a: Int, b: Double): String definovana az za @main
+ * (predani Int do Double), vestavene print se stringem i intem, readInt() + 1
+ * ve vyrazu a toInt(2.5)."
+ */
 /*
  * def foo(a: Int, b: Double): String = "text"   (defined after @main)
  * @main: val r = foo(1, 2); print(r); print(1); val n = readInt() + 1; toInt(2.5)
@@ -447,6 +472,11 @@ static void test_function_calls(void)
 }
 
 /*
+ * AI prompt: "Dodelej helper if_stmt a test na rozsahy platnosti v if/else:
+ * vnejsi val x = 1, v then zastineni val x = "text", v else cteni vnejsiho x
+ * do y a za if zase pouziti vnejsiho x. Over typy, sym a ruzna id."
+ */
+/*
  * val x = 1
  * if x < 2 then
  *   val x = "text"      (shadows outer x only inside the branch)
@@ -498,6 +528,11 @@ static void test_if_scopes(void)
 }
 
 /*
+ * AI prompt: "Pridej helper while_stmt a test na cyklus while (var i = 0;
+ * while i < 3 do i = i + 1) a zkraceny jednoradkovy if bez else
+ * (if i == 3 then print(i)). Over podminky, typ Unit a navazani sym pro i."
+ */
+/*
  * var i = 0
  * while i < 3 do
  *   i = i + 1
@@ -538,6 +573,11 @@ static void test_while_and_short_if(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej helper ret a test na prikaz return: funkce sign(x: Int): Int
+ * s if/else kde obe vetve konci return, a funkce show(x: Int): Unit s prazdnym
+ * return i return x. Over ze NODE_RETURN ma typ Unit a vyrazy maji spravne sym."
+ */
 /*
  * def sign(x: Int): Int =          def show(x: Int): Unit =
  *   if x < 0 then                    return       (no value, only in Unit)
@@ -590,6 +630,12 @@ static void test_return_statement(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Napis test na kontrolu vysledku tela funkce s uvedenym typem:
+ * blok koncici Int u funkce vracejici Double (half), jednoradkova one(): Double = 1,
+ * if / else if / else kde kazda vetev ma return (pick) a Unit funkce log koncici
+ * kratkym if bez else."
+ */
 /*
  * def half(x: Int): Double =     def one(): Double = 1     def pick(x: Int): Int =
  *   val h = x                                                if x < 0 then
@@ -655,6 +701,12 @@ static void test_body_result(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej test na 2. pruchod (graf volani): prima rekurze fact
+ * a vzajemna rekurze even/odd s explicitnimi typy, plus volani funkce helper
+ * definovane az na konci uvnitr while a v argumentu print. Over propojeni
+ * callee na func.sym a ze se zkontrolovala vsechna tela."
+ */
 /*
  * Recursion is allowed when the return type is explicit, functions may be
  * called before their definition and every function body is checked once.
@@ -741,6 +793,12 @@ static void test_call_graph_with_explicit_types(void)
 }
 
 /*
+ * AI prompt: "Napis test na odvozovani navratoveho typu bez anotace:
+ * twice() = once() * 2.0 definovana pred once() = 1, funkce koncici val (Unit),
+ * funkce koncici if/else s Unit vetvemi (Unit) a @main bez typu (Unit,
+ * ret_explicit == false)."
+ */
+/*
  * def twice() = once() * 2.0       (defined before the function it calls)
  * def once() = 1
  * def nothing(x: Int) =            (body ends with definition => Unit)
@@ -804,6 +862,11 @@ static void test_return_type_inference(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej helper lit_bool a test pro rozsireni BOOLTHEN:
+ * funkce isPositive(x: Int): Boolean, var ok: Boolean = true, readBoolean(),
+ * logicky vyraz !ok && (r || isPositive(5)), if ok == false a while ok."
+ */
 /*
  * BOOLTHEN:
  * def isPositive(x: Int): Boolean = x > 0
@@ -870,6 +933,11 @@ static void test_boolthen(void)
 }
 
 /*
+ * AI prompt: "Pridej helper member a test na VALMEM: funkce word() = "text"
+ * definovana pozdeji (odvozeni typu), volani word().length, .toString na Int
+ * i Boolean a zretezeni 2.7.floor.toInt."
+ */
+/*
  * VALMEM:
  * def word() = "text"                   (defined after its caller, type inferred)
  * @main def run(): Unit =
@@ -925,6 +993,12 @@ static void test_valmem(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej helpery lambda_int a t_int_to a test pro LAMBDAS:
+ * funkce apply(f: (Int) => Int, v: Int): Int, anonymni funkce (v: Int) => v > 0,
+ * ulozeni pojmenovane funkce inc (definovane az za @main) do otypovane promenne
+ * g: (Int) => Int a volani obou funkcnich hodnot."
+ */
 /*
  * LAMBDAS:
  * def apply(f: (Int) => Int, v: Int): Int = f(v)   (function as parameter)
@@ -998,6 +1072,11 @@ static void test_lambdas(void)
 }
 
 /*
+ * AI prompt: "Pridej helper if_expr a test pro CONTROL (if jako vyraz):
+ * if ok then 1 else 2.5 (vysledek Double), retezec if / else if / else se stringy
+ * a if-vyraz s blokem ve vetvi then (val t = 1; t)."
+ */
+/*
  * CONTROL - if expression:
  * val ok = true
  * val a = if ok then 1 else 2.5                          (Int and Double => Double)
@@ -1055,6 +1134,12 @@ static void test_if_expression(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej helper for_range a test pro cyklus for v CONTROL:
+ * for i <- 1 to n by 2 if i != 3 do sum = sum + i a pak val i = "after"
+ * za cyklem. Over for_stmt.sym (nemodifikovatelny Int), mez n z vnejsiho bloku,
+ * iterator ve strazi i v tele a ze i za cyklem je nova promenna."
+ */
 /*
  * CONTROL - for loop:
  * val n = 10
@@ -1116,6 +1201,12 @@ static void test_for_loop(void)
     ast_free(prog);
 }
 
+/*
+ * AI prompt: "Pridej test na edge case v CONTROL (if na konci tela funkce):
+ * sgn(x: Int) s if / else if / else vracejicim Int a Double (over ze se oba if
+ * oznaci is_expr = true a funkce odvodí Double) a show(x: Int) s Unit vetvemi
+ * (zustava is_expr = false a vraci Unit)."
+ */
 /*
  * CONTROL - 'if' statement at the end of function body gives value of its branches:
  * def sgn(x: Int) =                 (return type inferred from branches)
