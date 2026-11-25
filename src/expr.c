@@ -279,10 +279,17 @@ static void parse_args(NodeList *args)
         Token t = get_next_token();
         if (t.type == TOKEN_COMMA)
         {
-            if (peek_token().type == TOKEN_BRACKET_RIGHT)
+            if (peek_token().type == TOKEN_EOL)
             {
-                get_next_token();
-                return;
+                while (peek_token().type == TOKEN_EOL)
+                {
+                    get_next_token();
+                }
+                if (peek_token().type == TOKEN_BRACKET_RIGHT)
+                {
+                    get_next_token();
+                    return;
+                }
             }
             continue;
         }
