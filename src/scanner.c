@@ -78,6 +78,15 @@ static Token token_stashed;
 // At the end of comment block the line mustnt contain token
 static bool line_must_end;
 
+// If spaces of the multistatement line are being counted
+static bool content_scanning;
+
+// Number of spaces of the current multistatement line
+static int content_indent;
+
+// Next token is first on the current multistatement line
+static bool content_check_pending;
+
 static int read_char(void)
 {
     int ch = symbol_stack_count > 0 ? symbol_stack[--symbol_stack_count] : getc(input);
@@ -106,6 +115,9 @@ void scanner_init(FILE *stream)
     indent_scanning = true;
     indent_has_tab = false;
     line_has_token = false;
+    content_scanning = false;
+    content_indent = 0;
+    content_check_pending = false;
     bracket_depth = 0;
     dedents_left = 0;
     token_is_stashed = false;
@@ -309,7 +321,12 @@ static Token scan_token(void)
         if (state == FSM_START && ch == '\n')
         {
             if (bracket_depth > 0)
+            {
+                content_scanning = true;
+                content_indent = 0;
+                content_check_pending = true;
                 continue;
+            }
 
             line_indent = 0;
             indent_has_tab = false;
@@ -358,6 +375,7 @@ static Token scan_token(void)
         if (next != FSM_START)
         {
             indent_scanning = false;
+            content_scanning = false;
         }
 
         if (next == FSM_NONE)
@@ -410,6 +428,11 @@ static Token scan_token(void)
                 else if (ch == '\t')
                     indent_has_tab = true;
             }
+            if (content_scanning)
+            {
+                if (ch == ' ')
+                    content_indent++;
+            }
             continue;
         }
 
@@ -451,6 +474,13 @@ static Token next_token(void)
     if (line_must_end)
     {
         error_exit(ERR_LEX, token.line, "Token after multi-line block comment");
+    }
+
+    if (content_check_pending)
+    {
+        content_check_pending = false;
+        if (content_indent < line_indent)
+            error_exit(ERR_LEX, token.line, "Wrong indentation on multiline statement");
     }
 
     if (token.type == TOKEN_BRACKET_LEFT)
