@@ -1116,6 +1116,52 @@ static void test_for_loop(void)
     ast_free(prog);
 }
 
+/*
+ * CONTROL - 'if' statement at the end of function body gives value of its branches:
+ * def sgn(x: Int) =                 (return type inferred from branches)
+ *   if x < 0 then 1
+ *   else if x == 0 then 2
+ *   else 2.5                        (Int and Double => Double)
+ * def show(x: Int) =                (all branches Unit => stays 'if' statement)
+ *   if x < 0 then print("a") else print("b")
+ */
+static void test_if_at_function_end(void)
+{
+    AstNode *body;
+    AstNode *prog = program_with_main(&body);
+
+    AstNode *inner = if_stmt(binop(TOKEN_EQUAL, var("x"), lit_int()), lit_int(), lit_double());
+    AstNode *outer = if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), lit_int(), inner);
+    AstNode *sgn = func("sgn", NULL, false, outer);
+    add_param(sgn, "x", type_basic(TYPE_INT));
+    add(prog, sgn);
+
+    AstNode *print_a = call("print");
+    add_arg(print_a, lit_string());
+    AstNode *print_b = call("print");
+    add_arg(print_b, lit_string());
+    AstNode *unit_if = if_stmt(binop(TOKEN_LESS_THAN, var("x"), lit_int()), print_a, print_b);
+    AstNode *show = func("show", NULL, false, unit_if);
+    add_param(show, "x", type_basic(TYPE_INT));
+    add(prog, show);
+
+    semantic_analyze(prog);
+
+    /* trailing 'if' with value branches is now 'if' expression */
+    CHECK(outer->as.if_stmt.is_expr);
+    CHECK(inner->as.if_stmt.is_expr);
+    CHECK(inner->type->kind == TYPE_DOUBLE);
+    CHECK(outer->type->kind == TYPE_DOUBLE);
+    CHECK(sgn->as.func.ret_type->kind == TYPE_DOUBLE);
+
+    /* Unit branches => 'if' statement, function returns Unit */
+    CHECK(!unit_if->as.if_stmt.is_expr);
+    CHECK(show->as.func.ret_type->kind == TYPE_UNIT);
+
+    semantic_free();
+    ast_free(prog);
+}
+
 int main(void)
 {
     test_variables_and_expressions();
@@ -1134,6 +1180,7 @@ int main(void)
     test_lambdas();
     test_if_expression();
     test_for_loop();
+    test_if_at_function_end();
     types_free_all();
     return TEST_RESULT();
 }
