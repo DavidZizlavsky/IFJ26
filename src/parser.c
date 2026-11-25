@@ -22,6 +22,9 @@ static TokenType prev_token_type = TOKEN_EOF;
 /** @brief Nesting depth for inline if-then statements. */
 static int inline_then_depth = 0;
 
+/** @brief Current parentheses nesting depth. */
+static int paren_depth = 0;
+
 /** @brief Flag set when external if/lambda ends with a block DEDENT. */
 static bool external_ended_dedent = false;
 
@@ -29,9 +32,17 @@ static AstNode *parse_stmt(void);
 static AstNode *parse_block(void);
 static AstNode *parse_if(bool is_expr);
 
-/** @brief Loads next token and saves previous type. */
+/** @brief Loads next token and updates bracket depth and previous type. */
 static void next_tok(void)
 {
+    if (current_token.type == TOKEN_BRACKET_LEFT)
+    {
+        paren_depth++;
+    }
+    else if (current_token.type == TOKEN_BRACKET_RIGHT && paren_depth > 0)
+    {
+        paren_depth--;
+    }
     prev_token_type = current_token.type;
     current_token = scanner_next();
 }
@@ -248,6 +259,10 @@ static AstNode *parse_block_or_stmt(void)
 {
     if (current_token.type == TOKEN_EOL)
     {
+        if (paren_depth > 0)
+        {
+            error_exit(ERR_SYNTAX, current_token.line, "Block not allowed inside parentheses");
+        }
         skip_eols();
         return parse_block();
     }
@@ -263,6 +278,11 @@ static AstNode *parse_block_or_stmt(void)
  */
 static AstNode *parse_block(void)
 {
+    if (paren_depth > 0)
+    {
+        error_exit(ERR_SYNTAX, current_token.line, "Block not allowed inside parentheses");
+    }
+
     int start_line = current_token.line;
     expect(TOKEN_INDENT, "indented block");
 
@@ -365,6 +385,10 @@ static AstNode *parse_if(bool is_expr)
     AstNode *then_branch = NULL;
     if (current_token.type == TOKEN_EOL)
     {
+        if (paren_depth > 0)
+        {
+            error_exit(ERR_SYNTAX, current_token.line, "Block not allowed inside parentheses");
+        }
         skip_eols();
         then_branch = parse_block();
     }
@@ -380,7 +404,10 @@ static AstNode *parse_if(bool is_expr)
     }
 
     AstNode *else_branch = NULL;
-    skip_eols();
+    if (paren_depth == 0)
+    {
+        skip_eols();
+    }
     if (accept(TOKEN_KW_ELSE))
     {
         if (current_token.type == TOKEN_KW_IF)
@@ -389,6 +416,10 @@ static AstNode *parse_if(bool is_expr)
         }
         else if (current_token.type == TOKEN_EOL)
         {
+            if (paren_depth > 0)
+            {
+                error_exit(ERR_SYNTAX, current_token.line, "Block not allowed inside parentheses");
+            }
             skip_eols();
             else_branch = parse_block();
         }
@@ -718,9 +749,13 @@ static AstNode *parse_func_def(bool is_main)
 
         while (accept(TOKEN_COMMA))
         {
-            if (current_token.type == TOKEN_BRACKET_RIGHT)
+            if (current_token.type == TOKEN_EOL)
             {
-                break;
+                skip_eols();
+                if (current_token.type == TOKEN_BRACKET_RIGHT)
+                {
+                    break;
+                }
             }
             AstNode *next_param = parse_param();
             if (!nodelist_push(&func_node->as.func.params, next_param))
@@ -834,14 +869,17 @@ AstNode *parse_if_external(Token if_tok, Token *after)
 {
     Token saved_tok = current_token;
     TokenType saved_prev = prev_token_type;
+    int saved_paren = paren_depth;
 
     current_token = if_tok;
+    paren_depth = 0;
     AstNode *if_node = parse_if(true);
 
     external_ended_dedent = (prev_token_type == TOKEN_DEDENT);
     *after = current_token;
     current_token = saved_tok;
     prev_token_type = saved_prev;
+    paren_depth = saved_paren;
     return if_node;
 }
 
@@ -856,6 +894,7 @@ AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
 {
     Token saved_tok = current_token;
     TokenType saved_prev = prev_token_type;
+    int saved_paren = paren_depth;
 
     AstNode *lam_node = ast_new(NODE_LAMBDA, open.line);
     if (!lam_node)
@@ -864,6 +903,7 @@ AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
     }
     nodelist_init(&lam_node->as.lambda.params);
 
+    paren_depth = 0;
     next_tok();
 
     if (first_id)
@@ -919,5 +959,6 @@ AstNode *parse_lambda_external(Token open, const Token *first_id, Token *after)
     *after = current_token;
     current_token = saved_tok;
     prev_token_type = saved_prev;
+    paren_depth = saved_paren;
     return lam_node;
 }
