@@ -354,16 +354,33 @@ void cg_generate_built_in_functions(GeneratorData *data)
 
     // readInt(): Int
     fputs("LABEL $readInt\n"
-          "PUSHFRAME\n"
-          "DEFVAR LF@$cg$input\n"
-          "READ LF@$cg$input int\n"
-          "JUMPIFNEQ $cg$readInt_ok LF@$cg$input nil@nil\n"
-          "MOVE LF@$cg$input int@0\n"
-          "LABEL $cg$readInt_ok\n"
-          "PUSHS LF@$cg$input\n"
-          "POPFRAME\n"
-          "RETURN\n",
-          data->out);
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg$input\n"
+        "DEFVAR LF@$cg$cond\n"
+        "READ LF@$cg$input int\n"
+
+        // Invalid input or EOF.
+        "JUMPIFEQ $cg$readInt_invalid LF@$cg$input nil@nil\n"
+
+        // Check Int32 minimum.
+        "LT LF@$cg$cond LF@$cg$input int@-2147483648\n"
+        "JUMPIFEQ $cg$readInt_invalid LF@$cg$cond bool@true\n"
+
+        // Check Int32 maximum.
+        "GT LF@$cg$cond LF@$cg$input int@2147483647\n"
+        "JUMPIFEQ $cg$readInt_invalid LF@$cg$cond bool@true\n"
+
+        "JUMP $cg$readInt_end\n"
+
+        // Return 0 for invalid input.
+        "LABEL $cg$readInt_invalid\n"
+        "MOVE LF@$cg$input int@0\n"
+
+        "LABEL $cg$readInt_end\n"
+        "PUSHS LF@$cg$input\n"
+        "POPFRAME\n"
+        "RETURN\n",
+        data->out);
 
     // readDouble(): Double
     fputs("LABEL $readDouble\n"
@@ -393,11 +410,46 @@ void cg_generate_built_in_functions(GeneratorData *data)
 
     // toInt(value: Double): Int
     fputs("LABEL $toInt\n"
-          "PUSHFRAME\n"
-          "FLOAT2INTS\n"
-          "POPFRAME\n"
-          "RETURN\n",
-          data->out);
+        "PUSHFRAME\n"
+        "DEFVAR LF@$cg$value\n"
+        "DEFVAR LF@$cg$result\n"
+        "DEFVAR LF@$cg$cond\n"
+        "POPS LF@$cg$value\n"
+
+        // NaN converts to 0.
+        "EQ LF@$cg$cond LF@$cg$value LF@$cg$value\n"
+        "JUMPIFEQ $cg$toInt_nan LF@$cg$cond bool@false\n"
+
+        // Values above Int.MAX_VALUE.
+        "GT LF@$cg$cond LF@$cg$value float@0x1.fffffffc00000p+30\n"
+        "JUMPIFEQ $cg$toInt_max LF@$cg$cond bool@true\n"
+
+        // Values below Int.MIN_VALUE.
+        "LT LF@$cg$cond LF@$cg$value float@-0x1p+31\n"
+        "JUMPIFEQ $cg$toInt_min LF@$cg$cond bool@true\n"
+
+        // Normal conversion (truncate towards zero).
+        "PUSHS LF@$cg$value\n"
+        "FLOAT2INTS\n"
+        "POPS LF@$cg$result\n"
+        "JUMP $cg$toInt_end\n"
+
+        "LABEL $cg$toInt_max\n"
+        "MOVE LF@$cg$result int@2147483647\n"
+        "JUMP $cg$toInt_end\n"
+
+        "LABEL $cg$toInt_min\n"
+        "MOVE LF@$cg$result int@-2147483648\n"
+        "JUMP $cg$toInt_end\n"
+
+        "LABEL $cg$toInt_nan\n"
+        "MOVE LF@$cg$result int@0\n"
+
+        "LABEL $cg$toInt_end\n"
+        "PUSHS LF@$cg$result\n"
+        "POPFRAME\n"
+        "RETURN\n",
+        data->out);
 
     // strLength(value: String): Int
     fputs("LABEL $strLength\n"
