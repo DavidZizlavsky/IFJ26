@@ -493,7 +493,7 @@ static AstNode *parse_for(void)
         iter_name = current_token.value.s;
         next_tok();
     }
-    else if (scanner_peek().type == TOKEN_ARROW_LEFT)
+    else if (current_token.type == TOKEN_UNDERSCORE)
     {
         iter_name = malloc(2);
         if (!iter_name)
