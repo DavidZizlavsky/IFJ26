@@ -249,10 +249,10 @@ static bool has_operand_on_top(PrecStack *s)
     return top.type == ITEM_TOKEN && (top.idx == IDX_ID || top.idx == IDX_RPAR);
 }
 
-/** @brief Gets table index for token t (handles unary vs binary minus). */
+/** @brief Gets table index for token t (handles unary vs binary +/-). */
 static int get_input_index(Token t, PrecStack *s)
 {
-    if (t.type == TOKEN_MINUS)
+    if (t.type == TOKEN_MINUS || t.type == TOKEN_PLUS)
     {
         return has_operand_on_top(s) ? IDX_ADD : IDX_UNOP;
     }
