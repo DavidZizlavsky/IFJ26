@@ -206,6 +206,10 @@ static void cg_collect_local_list(NodeList *locals, const NodeList *nodes)
     }
 }
 
+/**
+ * AI: Claude, prompt "Vytvoř mi funkce, které projdou AST nody a vyčtou deklarace proměnných dané funkce, abych mohl
+ * vygenerovat všechny DEFVAR na začátku funkce."
+ */
 static void cg_collect_local_node(NodeList *locals, AstNode *node)
 {
     if (node == NULL)
